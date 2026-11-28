@@ -198,12 +198,15 @@ def table_rows(ks: list[Kernel]) -> str:
     text = (LIB / 'gideon_tables.F90').read_text()
     bodies = [(k.name, k.body) for k in ks] + compact_bodies()
     lines = [HEADER, '| Row | Bounds | Read by |', '|---|---|---|']
-    for m in re.finditer(r'parameter :: (\w+)(?:\((-?\d+):(\d+)\))? =', text):
+    runtime = {'FD_D1': 'the caller, at a run-time half-stencil `s`: column `s` is `FD_D1_S<s>`, zero padded',
+               'FV_FACE': 'the caller, at a run-time half-stencil `s`: column `s` is `FV_FACE_S<s>`, zero padded',
+               'GIDEON_S_MAX': 'the bounds of `FD_D1` and `FV_FACE` (the widest half-stencil)'}
+    for m in re.finditer(r'parameter :: (\w+)(?:\(([^)=]*)\))? =', text):
         row = m.group(1)
         users = [n for n, b in bodies if re.search(rf'\b{row}\b', '\n'.join(ln.split('!')[0] for ln in b.splitlines()))]
-        bounds = f'`({m.group(2)}:{m.group(3)})`' if m.group(2) is not None else 'scalar'
-        who = ', '.join(f'`{u}`' for u in users) or ('the caller: the band of the line solve' if row.endswith('_LEFT')
-                                                     else '')
+        bounds = f'`({m.group(2)})`' if m.group(2) is not None else 'scalar'
+        who = ', '.join(f'`{u}`' for u in users) or runtime.get(row, 'the caller: the band of the line solve'
+                                                                     if row.endswith('_LEFT') else '')
         lines.append(f'| `{row}` | {bounds} | {who} |')
     return '\n'.join(lines) + '\n'
 

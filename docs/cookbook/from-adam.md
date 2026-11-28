@@ -73,7 +73,9 @@ cell `i`, face `i+1/2`, half-stencil `s`:
 | `compute_laplacian_fv_centered_dev(s, dxyz, qsx, qsy, qsz, lap)` | `gideon_fv_laplacian_c(2*s, qx, qy, qz, dxyz, lap)` |
 | `compute_laplacian_fd_centered_dev(s, dxyz, q, lap)`, a cube | `gideon_fd_laplacian_c(2*s, qx, qy, qz, dxyz, lap)`: gather the three axes |
 | `compute_{gradient,divergence,curl,laplacian}_{fd,fv}_centered(s, dxyz, q, r)`, a cube | the same GIDEON operator on the stencils through the point, e.g. `f(i-s:i+s,j,k)`, `f(i,j-s:j+s,k)`, `f(i,j,k-s:k+s)` |
-| the tables `FD0_CC(m,s)`, `FD1_CC(m,s)`, `FV1_CC(m,s)` | the rows `FD_FACE_S<s>(m)`, `FD_D1_S<s>(m)`, `FV_FACE_S<s>(m)` of `gideon_tables`: compile-time constants, no `!$acc declare copyin` |
+| the tables `FD1_CC(m,s)`, `FV1_CC(m,s)` at a run-time `s` (device code included) | `FD_D1(m,s)`, `FV_FACE(m,s)` of `gideon_tables`: the same layout, bit for bit (column `s` is the row `FD_D1_S<s>`, `FV_FACE_S<s>`, zero padded), with `!$acc declare copyin` |
+| `FDV_S_MAX` | `GIDEON_S_MAX` (5) |
+| the tables at a compile-time `s`, and `FD0_CC(m,s)` | the rows `FD_FACE_S<s>(m)`, `FD_D1_S<s>(m)`, `FV_FACE_S<s>(m)`: compile-time constants, no `!$acc declare copyin` |
 
 With `s` a compile-time constant, call the kernel of that order instead of the dispatcher
 (`gideon_fd_d1_c6` for `s = 3`): the dispatcher costs 9 to 18 % more ([A run-time order, fast](/cookbook/run-time-order)).

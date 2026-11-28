@@ -10,7 +10,8 @@ program gideon_test_adam
 !<
 !< - bitwise: FD and FV centred (face, face derivatives, cell derivatives), deconvolution, the 3-D operators (FNL
 !<   directional and CPU cube signatures), the right-side face value, the right-side d1, the left-side d2-d5 and the
-!<   left-side face derivatives;
+!<   left-side face derivatives; the run-time-indexed rows FD_D1 and FV_FACE against ADAM's FD1_CC and FV1_CC (every
+!<   entry, the zero padding included) and GIDEON_S_MAX against FDV_S_MAX;
 !< - within 64 eps of the scale: the right-side d2-d5 and face derivatives, which ADAM sums farthest cell first;
 !< - ADAM's defects, reproduced (not equivalence: GIDEON is exact where ADAM is not): the left-side face value and d1
 !<   for s >= 2 miss a linear function, its d1 a quadratic one (audit A); a row ADAM has not got returns 0 (audit C).
@@ -143,7 +144,16 @@ do s=1, 5
    call zero('fv d6 rupwind', a)
    ! 3-D operators: FNL directional signature and CPU cube signature
    call three_d(s)
+   ! the run-time-indexed rows, whole columns (the zeros beyond s too): ADAM's FD1_CC and FV1_CC
+   do n=1, 5
+      call same('FD_D1 = FD1_CC', FD1_CC(n, s), FD_D1(n, s))
+      call same('FV_FACE = FV1_CC', FV1_CC(n, s), FV_FACE(n, s))
+   enddo
 enddo
+if (GIDEON_S_MAX /= FDV_S_MAX) then
+   fails = fails + 1
+   print '(A,I0,A,I0)', 'GIDEON_S_MAX ', GIDEON_S_MAX, ' /= FDV_S_MAX ', FDV_S_MAX
+endif
 print '(A,I0,A,I0,A,I0,A,I0,A,I0)', 'gideon_test_adam: bitwise ', bitwise, ', within tolerance ', tolerant, &
                                     ', ADAM defects reproduced ', defects, ', rows ADAM has not (returns 0) ', absent, &
                                     ', failures ', fails

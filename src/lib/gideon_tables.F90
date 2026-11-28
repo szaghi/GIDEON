@@ -8,7 +8,7 @@ module gideon_tables
 !< stencil, cells (or points) 1..S, the face nearest first; biased rows hold the right-biased stencil by
 !< offset; the left-side kernels read the same rows mirrored.
 !< See docs/guide/conventions.md.
-use penf, only : R_P
+use penf, only : I4P, R_P
 implicit none
 public
 !< gideon_fd_face_c2 (pairs)
@@ -404,6 +404,25 @@ real(R_P), parameter :: FILTER_S4(0:4) = [93._R_P/128._R_P, 7._R_P/32._R_P, -7._
 !< gideon_fd_filter_c10 and gideon_fv_filter_c10 (pairs)
 real(R_P), parameter :: FILTER_S5(0:5) = [193._R_P/256._R_P, 105._R_P/512._R_P, -15._R_P/128._R_P, &
                                              45._R_P/1024._R_P, -5._R_P/512._R_P, 1._R_P/1024._R_P]
+!< Rows indexed by a run-time half-stencil s: T(m, s) is the pair-form row T_S<s> (m = 1..s), zero for
+!< m > s. For the callers that select the row at run time, in device code too (a coefficient of the row,
+!< not a kernel: boundary closures, conserving PIC weights). GIDEON_S_MAX is the widest half-stencil.
+integer(I4P), parameter :: GIDEON_S_MAX = 5
+!< gideon_fd_d1_c<2s>: the first derivative at a node (pairs), by half-stencil
+real(R_P), parameter :: FD_D1(1:GIDEON_S_MAX, 1:GIDEON_S_MAX) = reshape( &
+   [FD_D1_S1, 0._R_P, 0._R_P, 0._R_P, 0._R_P, &
+    FD_D1_S2, 0._R_P, 0._R_P, 0._R_P, &
+    FD_D1_S3, 0._R_P, 0._R_P, &
+    FD_D1_S4, 0._R_P, &
+    FD_D1_S5], [GIDEON_S_MAX, GIDEON_S_MAX])
+!< gideon_fv_face_c<2s>: the value at a face from cell averages (pairs), by half-stencil
+real(R_P), parameter :: FV_FACE(1:GIDEON_S_MAX, 1:GIDEON_S_MAX) = reshape( &
+   [FV_FACE_S1, 0._R_P, 0._R_P, 0._R_P, 0._R_P, &
+    FV_FACE_S2, 0._R_P, 0._R_P, 0._R_P, &
+    FV_FACE_S3, 0._R_P, 0._R_P, &
+    FV_FACE_S4, 0._R_P, &
+    FV_FACE_S5], [GIDEON_S_MAX, GIDEON_S_MAX])
+!$acc declare copyin(FD_D1, FV_FACE)
 !< gideon_fd_face_diss_bl3: gideon_fd_face_bl3 = gideon_fd_face_c4 + FD_BDISS_S1 delta^3 (the right-biased: minus).
 real(R_P), parameter :: FD_BDISS_S1 = 1._R_P/16._R_P
 !< gideon_fd_face_diss_bl5: gideon_fd_face_bl5 = gideon_fd_face_c6 + FD_BDISS_S2 delta^5 (the right-biased: minus).

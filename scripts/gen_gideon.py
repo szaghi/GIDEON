@@ -985,6 +985,34 @@ def array_constructor(vals: list[Fr], indent: int) -> str:
     return ('\n' + ' ' * indent).join(lines)
 
 
+RUNTIME_TABLES = (('FD_D1', 'FD_D1_S', 'gideon_fd_d1_c<2s>: the first derivative at a node (pairs)'),
+                  ('FV_FACE', 'FV_FACE_S', 'gideon_fv_face_c<2s>: the value at a face from cell averages (pairs)'))
+
+
+def emit_runtime_tables(rows: dict) -> list[str]:
+    """The rows a caller indexes by a run-time half-stencil s (in device code too): `T(m, s)` is the pair-form row
+    `T_S<s>` padded with zeros to GIDEON_S_MAX, the layout of ADAM's FD1_CC and FV1_CC. Built from the named rows by
+    reshape (the same constants, bit for bit); `!$acc declare copyin` gives OpenACC kernels a device copy. No OpenMP
+    declare target: a named constant is not a variable (not a list item); OpenMP compilers place it in the device
+    image by themselves, as ADAM's tables relied on."""
+    smax = max(int(n[len('FD_D1_S'):]) for n in rows if n.startswith('FD_D1_S') and n[len('FD_D1_S'):].isdigit())
+    out = ['!< Rows indexed by a run-time half-stencil s: T(m, s) is the pair-form row T_S<s> (m = 1..s), zero for',
+           '!< m > s. For the callers that select the row at run time, in device code too (a coefficient of the row,',
+           '!< not a kernel: boundary closures, conserving PIC weights). GIDEON_S_MAX is the widest half-stencil.',
+           f'integer(I4P), parameter :: GIDEON_S_MAX = {smax}']
+    for table, prefix, what in RUNTIME_TABLES:
+        parts = []
+        for s in range(1, smax + 1):
+            lo, hi, _, _ = rows[f'{prefix}{s}']
+            assert (lo, hi) == (1, s), f'{prefix}{s} is not a pair-form row 1..{s}'
+            parts.append(', '.join([f'{prefix}{s}'] + ['0._R_P'] * (smax - s)))
+        out.append(f'!< {what}, by half-stencil')
+        out.append(f'real(R_P), parameter :: {table}(1:GIDEON_S_MAX, 1:GIDEON_S_MAX) = reshape( &')
+        out.append('   [' + (', &\n    ').join(parts) + '], [GIDEON_S_MAX, GIDEON_S_MAX])')
+    out.append('!$acc declare copyin(' + ', '.join(t for t, _, _ in RUNTIME_TABLES) + ')')
+    return out
+
+
 def emit_tables(ks: list[Kernel], ls: list[LineOp]) -> str:
     """The rows, one named constant each, stored once (left-upwind and cell kernels read the rows they share)."""
     rows: dict[str, tuple[int, int, list[Fr], str]] = {}
@@ -1010,11 +1038,12 @@ def emit_tables(ks: list[Kernel], ls: list[LineOp]) -> str:
            '!< stencil, cells (or points) 1..S, the face nearest first; biased rows hold the right-biased stencil by',
            '!< offset; the left-side kernels read the same rows mirrored.',
            '!< See docs/guide/conventions.md.',
-           'use penf, only : R_P', 'implicit none', 'public']
+           'use penf, only : I4P, R_P', 'implicit none', 'public']
     for name, (lo, hi, vals, what) in rows.items():
         decl = f'real(R_P), parameter :: {name}({lo}:{hi}) = '
         out.append(f'!< {what}')
         out.append(decl + array_constructor(vals, len(decl)))
+    out += emit_runtime_tables(rows)
     for k in ks:  # the constants of the dissipation parts: bl = c + C delta, br = c - C delta
         if k.family in ('fd_face_bdiss', 'fv_face_bdiss') and k.bias == 'bl':
             out.append(f'!< {k.name}: {k.name.replace("_diss_bl", "_bl")} = '
@@ -2294,6 +2323,8 @@ def parse_emitted_tables(text: str) -> dict[str, list[Fr]]:
         stmts.append(buf)
         buf = ''
     for st in stmts:
+        if 'reshape(' in st or st.lstrip().startswith('integer'):  # the run-time tables: built from the rows read here
+            continue
         m = re.search(r'::\s*(\w+)\(\s*-?\d+:\d+\)\s*=\s*\[(.*)\]', st)
         if m is None:  # a scalar constant
             m = re.search(r'::\s*(\w+)\s*=\s*()(.*)$', st)

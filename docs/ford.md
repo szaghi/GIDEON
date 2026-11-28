@@ -134,8 +134,11 @@ operators and the coupling: [Compact operators](/guide/compact).
 centred row is half the stencil in pair form: index `m` multiplies the pair of offsets `m` and `-m` (node or cell; index
 0 the centre) or `m` and `1-m` (face). An upwind row holds the right-side stencil, cells (or points) `1..S`, the face
 nearest first; the left-side kernels and the cell derivatives read the same rows. A biased row (`FD_BFACE_S<k>`) holds
-the right-biased stencil by offset, `1-k..k+1`; the left-biased kernel reads it mirrored. Every row, with the kernels
-that read it:
+the right-biased stencil by offset, `1-k..k+1`; the left-biased kernel reads it mirrored. Two tables index the rows by a
+run-time half-stencil, for a caller that needs one coefficient of a row chosen at run time (a boundary closure, the
+weights of a conserving deposit), in device code too: `FD_D1(m,s)` and `FV_FACE(m,s)`, `1 <= m, s <= GIDEON_S_MAX`, whose
+column `s` is the row `FD_D1_S<s>` (`FV_FACE_S<s>`) padded with zeros; they carry `!$acc declare copyin` (ADAM's `FD1_CC`
+and `FV1_CC`, bit for bit). Every row, with the kernels that read it:
 
 <!--@include: @/guide/_tables/api-rows.md-->
 

@@ -150,6 +150,9 @@
 | `FILTER_S3` | `(0:3)` | `gideon_fd_filter_c6`, `gideon_fv_filter_c6` |
 | `FILTER_S4` | `(0:4)` | `gideon_fd_filter_c8`, `gideon_fv_filter_c8` |
 | `FILTER_S5` | `(0:5)` | `gideon_fd_filter_c10`, `gideon_fv_filter_c10` |
+| `GIDEON_S_MAX` | scalar | the bounds of `FD_D1` and `FV_FACE` (the widest half-stencil) |
+| `FD_D1` | `(1:GIDEON_S_MAX, 1:GIDEON_S_MAX)` | the caller, at a run-time half-stencil `s`: column `s` is `FD_D1_S<s>`, zero padded |
+| `FV_FACE` | `(1:GIDEON_S_MAX, 1:GIDEON_S_MAX)` | the caller, at a run-time half-stencil `s`: column `s` is `FV_FACE_S<s>`, zero padded |
 | `FD_BDISS_S1` | scalar | `gideon_fd_face_diss_br3`, `gideon_fd_face_diss_bl3` |
 | `FD_BDISS_S2` | scalar | `gideon_fd_face_diss_br5`, `gideon_fd_face_diss_bl5` |
 | `FD_BDISS_S3` | scalar | `gideon_fd_face_diss_br7`, `gideon_fd_face_diss_bl7` |
