@@ -24,7 +24,9 @@ This directory is the source of record. It is not part of the site (`srcExclude:
 | links | `#765400` (5.9:1) | `#f3c861` (12.0:1) |
 | text on the gold button | `#ffffff` (5.8:1) | `#1a1204` (11.1:1) |
 
-Fonts: Shippori Mincho 800 (the name), Inter (text), JetBrains Mono (code).
+Fonts: the family's `docs/.vitepress/theme/fonts.css` (since 2026-12-06): IBM Plex Sans 560, tracking -0.025em
+(the name and the headings), IBM Plex Sans (text), IBM Plex Mono (code), self-hosted; before, Shippori Mincho 800,
+Inter and JetBrains Mono.
 
 ## Where it is used
 
