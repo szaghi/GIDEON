@@ -117,3 +117,7 @@ Tests, coverage and this documentation site are not part of the release workflow
 (`ci.yml`, `matrix.yml`, `fpm.yml`) and the site is deployed after a successful CI run on the default branch
 (`docs.yml`), so the tagged commit has already been tested and its documentation deployed
 ([Continuous integration](/regression/ci)).
+
+The site's Open Graph card, `docs/public/og.png` (the preview social sites show for a link, and the GitHub social
+preview), is drawn by `python3 scripts/og_card.py` from the hero, the description and the theme accent; `--check`
+tells when it is out of date.
