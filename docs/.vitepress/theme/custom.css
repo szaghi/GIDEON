@@ -6,12 +6,9 @@
    Gold is the accent: #855f00 on washi (fills: buttons, the seal), #765400 for links; #f2c14e and #f3c861 at night.
    Tokens the bundle does not set (gutter, text-3, button borders and hover text, alt-button border, code-block ground)
    are its own values: divider, muted, the button fill, the mesh, the alt ground. */
-@import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
 :root {
-  --vp-font-family-base: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --gideon-font-display: 'Shippori Mincho', 'Hiragino Mincho ProN', serif;
+  --gideon-font-display: var(--sumi-font-display);
   /* ground */
   --vp-c-bg: #f3ede1;
   --vp-c-bg-alt: #ebe3d3;
@@ -85,13 +82,13 @@
   --vp-code-block-bg: #0c0b08;
 }
 
-/* names in the display face, tracked wide */
+/* names in the display face */
 .VPNavBarTitle .title,
 .VPHero .name,
 .VPHero .name .clip {
   font-family: var(--gideon-font-display);
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: var(--sumi-font-display-weight);
+  letter-spacing: var(--sumi-font-display-tracking);
 }
 .VPHero .name .clip {
   background: none;
