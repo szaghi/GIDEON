@@ -27,6 +27,7 @@ is welcome. The project follows a KISS (Keep It Simple and Stupid) philosophy.
    fobis build --mode tests-gnu-r16 && bash scripts/run_tests.sh --exe-dir exe-r16   # the orders, observed
    bash scripts/run_examples.sh                                        # the code of the tutorials and the cookbook
    python3 scripts/check_docs.py                                       # the pages against the code
+   python3 scripts/check_landing.py                                    # README.md and the home page: their common elements
    ```
    The tests need `fobis fetch` to have cloned SELAH and FUNDAL too. A test that advances a solution in time takes
    its integrator from SELAH, never a hand-written step: GIDEON is the source of the space operators, SELAH of the

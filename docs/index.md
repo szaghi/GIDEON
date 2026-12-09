@@ -3,31 +3,31 @@ layout: home
 
 hero:
   name: GIDEON
-  text: Generated Interpolations and Derivatives, Exact to Order N
-  tagline: The FD and FV stencil operators of ADAM, one pure kernel each, exact to order N, on every CPU and GPU. Finite-difference and finite-volume operators for HPC, in modern Fortran.
+  text: FD and FV stencil operators, one pure kernel each, exact to order N, on every CPU and GPU
+  tagline: "Generated Interpolations and Derivatives, Exact to Order N: Finite-difference and finite-volume stencil operators for HPC, in modern Fortran: derivatives, face values, averages and point values, centred and upwind, explicit and compact, in 1-D and 3-D. One pure, device-callable kernel per operator and order, its coefficients generated in exact rational arithmetic and compiled as constants."
   image:
     light: /logo.svg
     dark: /logo-dark.svg
-    alt: GIDEON, an ensō touched once by its tangent, the G seal in gold
+    alt: GIDEON (Generated Interpolations and Derivatives, Exact to Order N), an ensō touched once by its tangent, the G seal in gold
   actions:
     - theme: brand
       text: Quick start
       link: /guide/quickstart
     - theme: alt
-      text: Start here
-      link: /guide/
-    - theme: alt
-      text: Tutorials
+      text: Tutorial
       link: /tutorials/
     - theme: alt
       text: Cookbook
       link: /cookbook/
     - theme: alt
+      text: Reference
+      link: /guide/operators
+    - theme: alt
+      text: API
+      link: /api/
+    - theme: alt
       text: Verification
       link: /verification/
-    - theme: alt
-      text: API Reference
-      link: /api/
     - theme: alt
       text: View on GitHub
       link: https://github.com/szaghi/GIDEON
@@ -48,7 +48,7 @@ features:
       width: 44
       height: 44
     title: Called from inside your loops
-    details: Every kernel is pure, acc routine seq and omp declare target; the rows are compile-time constants, so nothing is set up or copied to the device. 0.17–0.82 of ADAM's cost, on an RTX 4070 and on one CPU core.
+    details: Every kernel is pure, acc routine seq and omp declare target; the rows are compile-time constants, so nothing is set up or copied to the device. 0.17–0.82 of the time of the reference kernels, on an RTX 4070 and on one CPU core.
     link: /guide/performance
     linkText: Performance
   - icon:
@@ -56,10 +56,10 @@ features:
       dark: /icons/exact-dark.svg
       width: 44
       height: 44
-    title: Exact coefficients, bitwise ADAM
-    details: Every row derived from what it must compute, in exact rationals, its order measured at 100 digits; ADAM's 93 non-zero rows agree. Bitwise equal to ADAM where ADAM is right, its defects (audit items A–F) fixed where it is not.
+    title: Exact coefficients, bitwise against a reference
+    details: Every row derived from what it must compute, in exact rationals, its order measured at 100 digits; the 93 non-zero rows of a frozen reference implementation agree. Bitwise equal to that reference where it is right, its six audited defects (A–F) fixed where it is not.
     link: /verification/adam
-    linkText: Equivalence with ADAM
+    linkText: Reference equivalence
   - icon:
       light: /icons/faces.svg
       dark: /icons/faces-dark.svg
@@ -75,7 +75,7 @@ features:
       width: 44
       height: 44
     title: Verification you can read
-    details: Sixteen programs, also the test suite. Rows by their meaning, exactness to the leading error, mirrors, dispatch, ADAM, host against device, the order of all 332 kernels and all 29 compact operators observed in quadruple precision, the 3-D operators, spectral properties with an advection animation, the upwind–central split, the line solvers against a dense solve, a compact–WENO coupling at a step, golden values.
+    details: Sixteen programs, also the test suite. Rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and all 29 compact operators observed in quadruple precision, the 3-D operators, spectral properties with an advection animation, the upwind–central split, the line solvers against a dense solve, a compact–WENO coupling at a step, golden values.
     link: /verification/
     linkText: Verification
   - icon:
@@ -97,7 +97,7 @@ const authors = [
   {
     avatar: 'https://github.com/szaghi.png',
     name: 'Stefano Zaghi',
-    title: 'Chief Yak Shaver & Keeper of the Stencils',
+    title: 'Chief Yak Shaver & Serial Library Resurrector',
     desc: 'Tests everything twice, the second time upside down.',
     links: [{ icon: 'github', link: 'https://github.com/szaghi' }],
   },
@@ -106,8 +106,8 @@ const authors = [
     name: 'Claude',
     org: 'Anthropic',
     orgLink: 'https://claude.ai',
-    title: 'Tireless Rubber Duck & Professional Fleece Wetter',
-    desc: "AI pair programmer; derives the coefficients in exact rationals so humans don't have to, and trusts no fraction written in floating point.",
+    title: 'Omniscient Code Oracle & Tireless Rubber Duck',
+    desc: "Derives the coefficients in exact rationals so humans don't have to, and trusts no fraction written in floating point.",
   },
 ]
 </script>
@@ -116,7 +116,8 @@ const authors = [
 
 ## Quick start
 
-<p class="gideon-lead">Build the library and run the verification programs, or pull GIDEON into your own project.</p>
+<p class="gideon-lead">Build the library and run the verification programs, install the latest release, or pull GIDEON
+into your own project.</p>
 
 ::: code-group
 
@@ -125,6 +126,11 @@ git clone https://github.com/szaghi/GIDEON && cd GIDEON
 fobis fetch                                                # PENF
 fobis build --mode static-gnu                              # libgideon.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 16 programs
+```
+
+```bash [Installer]
+# the latest release, into ~/.local; --help lists the options
+curl -fsSL https://github.com/szaghi/GIDEON/releases/latest/download/install.sh | bash
 ```
 
 ```ini [FoBiS dependency]
@@ -156,7 +162,27 @@ call gideon_fd_d1_c(order, u(i-order/2:i+order/2), ds, du) ! order at run time
 ```
 
 <p class="gideon-lead">The <a href="./guide/quickstart">quick start</a> builds and runs a first program;
-<a href="./guide/conventions">conventions</a> explains the names, the windows and the kinds.</p>
+the <a href="./tutorials/">tutorials</a> teach the windows, the upwind mirrors, the run-time order and the GPU;
+the <a href="./cookbook/">cookbook</a> answers one question per recipe;
+the <a href="./guide/operators">reference</a> lists every operator, and <a href="./guide/conventions">conventions</a>
+explains the names, the windows and the kinds.</p>
+
+## Gallery
+
+<p class="gideon-lead">Each figure is drawn from a run of GIDEON's own programs and opens the page that explains it; the
+<a href="./verification/">verification catalog</a> has them all.</p>
+
+<div class="gideon-gallery">
+
+[![The windows of four upwind FV kernels, right and left side, each weight of the row above its cell](/guide/windows-upwind.png)<strong>Windows by offset</strong><span>each upwind kernel and its mirror, the exact weights of their rows</span>](/guide/conventions)
+
+[![Observed minus design order of the 332 kernels by family, in double and quadruple precision](/verification/orders.png)<strong>Orders, observed</strong><span>observed minus design order of all 332 kernels, in quadruple precision</span>](/verification/orders)
+
+[![e(h) of four kernels in double and quadruple precision with their round-off floors](/verification/convergence.png)<strong>Round-off floors</strong><span>e(h) of four kernels in R8P and R16P: where round-off hides the order, and where it does not</span>](/verification/orders)
+
+[![Dispersion and dissipation of the left-side first derivatives ul1 to ul9](/verification/spectral-upwind.png)<strong>Spectral properties</strong><span>dispersion and dissipation of the upwind first derivatives</span>](/verification/spectral)
+
+</div>
 
 ## Authors
 
