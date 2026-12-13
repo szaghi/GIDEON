@@ -39,6 +39,7 @@ A program then compiles against the modules and links the archive, e.g.
 |---|---|---|
 | `static-gnu`, `shared-gnu` | `lib/gnu/{static,shared}/libgideon.{a,so}` | `-std=f2018`, release profile `-O3 -funroll-loops`; shared: `-fPIC` |
 | `static-nvf`, `shared-nvf` | `lib/nvf/{static,shared}/` | release profile `-O4 -fast`; shared: `-fPIC` |
+| `static-nvf-omp` | `lib/nvf/static-omp/` | the same, with OpenMP offload: `-mp=gpu -gpu=$GPU_CC -DDEV_OMP` (`--varset` as below) |
 | `static-intel`, `shared-intel` | `lib/intel/{static,shared}/` | `-O3 -standard-semantics -std18 -fp-model=precise`; shared: `-fPIC` |
 | `static-*-r4`, `shared-*-r4` | `lib/<compiler>/{static,shared}-r4/libgideon_r4.{a,so}` | the same, and `-D_R_P_IS_R4P` |
 

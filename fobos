@@ -34,7 +34,7 @@ SELAH    = https://github.com/szaghi/SELAH :: branch=main
 [modes]
 # the first mode is the default (fobis build, scripts/install.sh): the library any gfortran can build
 modes = static-gnu shared-gnu
-        static-nvf shared-nvf
+        static-nvf shared-nvf static-nvf-omp
         static-intel shared-intel
         tests-gnu tests-gnu-debug tests-gnu-coverage
         tests-nvf tests-nvf-debug tests-nvf-oac static-selah-nvf static-selah-nvf-r4
@@ -93,6 +93,13 @@ build_dir = lib/gnu/shared/
 help      = Static library, nvfortran, optimised
 template  = template-lib-static template-nvf template-release
 build_dir = lib/nvf/static/
+
+[static-nvf-omp]
+help      = Static library, nvfortran, optimised, OpenMP offload to the GPU of compute capability $GPU_CC (DEV_OMP)
+template  = template-lib-static template-nvf template-release
+cflags    = -c -mp=gpu -gpu=$GPU_CC -Minfo=mp -DDEV_OMP
+lflags    = -mp=gpu -gpu=$GPU_CC
+build_dir = lib/nvf/static-omp/
 
 [shared-nvf]
 help      = Shared library, nvfortran, optimised
