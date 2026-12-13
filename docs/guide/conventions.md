@@ -2,7 +2,9 @@
 
 Every GIDEON operator is one `pure` subroutine, `!$acc routine seq` and `!$omp declare target`, that reads a window
 of data by **offset** and returns one number (or a vector, for the 3-D operators). The coefficients are compile-time
-constants (`gideon_tables`), so nothing is set up and nothing is copied to a device.
+constants (`gideon_tables`), so nothing is set up and nothing is copied to a device. An OpenMP build also needs the
+tables on the device: `gideon_tables` names every array table in `!$omp declare target` lists, which nvfortran requires
+for a table that a target routine indexes at run time ([#3](https://github.com/szaghi/GIDEON/issues/3)).
 
 ## Names
 

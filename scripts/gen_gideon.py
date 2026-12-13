@@ -1050,8 +1050,26 @@ def emit_tables(ks: list[Kernel], ls: list[LineOp]) -> str:
                        f'gideon_{k.data}_face_c{k.tag + 1} + {coef_name(k)} delta^{k.n} (the right-biased: minus).')
             out.append(f'real(R_P), parameter :: {coef_name(k)} = {lit(k.coef)}')
     out += emit_line_tables(ls)
+    out += emit_declare_target(out)
     out.append('endmodule gideon_tables')
     return '\n'.join(out) + '\n'
+
+
+def emit_declare_target(lines: list[str]) -> list[str]:
+    """Every array table in OpenMP's device data environment (szaghi/GIDEON#3): the declare target routines index the
+    rows at run time, and nvfortran stores such a row as module data, refused in a target routine (S-1079) unless a
+    declare target list names it. Derived from the declarations, so a new table cannot be left out."""
+    names = [m.group(1) for line in lines if (m := re.match(r'^\w[^!]*, parameter :: (\w+)\(', line))]
+    out = ['!< The array tables in the device data environment of the OpenMP target routines (szaghi/GIDEON#3).']
+    cur = '!$omp declare target('
+    for name in names:
+        if len(cur) + len(name) + 2 > 118:
+            out.append(cur.rstrip(', ') + ')')
+            cur = '!$omp declare target('
+        cur += name + ', '
+    if names:
+        out.append(cur.rstrip(', ') + ')')
+    return out
 
 
 def scale(n: int, style: str) -> str:

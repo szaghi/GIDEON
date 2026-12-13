@@ -124,7 +124,10 @@ The compiled kernels' orders are measured again by `gideon_test_order`, where ea
 - **Rows** (`gideon_tables.F90`): one `real(R_P), parameter` per stored row, its literals `p._R_P/q._R_P` (the compiler
   folds the division in the build's kind): 148 rows and 8 scalar constants (the dissipation parts' $C_k$) for 332
   kernels, since left-side and cell kernels read the rows of their right-side and face twins, and the FD and FV
-  differences and filters share theirs; then the 56 bands and right sides of the 29 compact operators.
+  differences and filters share theirs; then the 56 bands and right sides of the 29 compact operators. Last, every array
+  table in `!$omp declare target` lists (`emit_declare_target`, derived from the declarations, so a new table joins
+  them): nvfortran refuses a table that a target routine indexes at run time unless one names it (S-1079,
+  [#3](https://github.com/szaghi/GIDEON/issues/3)).
 - **Kernels** (`gideon_fd_centred.F90`, `gideon_fd_upwind.F90`, `gideon_fv_centred.F90`, `gideon_fv_upwind.F90`,
   `gideon_deconvolution.F90`, `gideon_dissipation.F90`, `gideon_filters.F90`): `emit_kernel` writes the explicit-shape window, the loop over the compile-time row in
   ADAM's arithmetic shape (pair form, D3; the step divided inside, `d/ds/ds` for `fd` and `d/(ds*ds)` for `fv`, D4),
