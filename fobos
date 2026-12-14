@@ -12,7 +12,8 @@ authors    = Stefano Zaghi
 # (gnu, nvf, intel) on every Linux vendor and runs scripts/run_tests.sh
 [scaffold]
 toolchain = linux-gnu
-matrix    = linux-gnu linux-nvhpc linux-oneapi
+# linux-lfortran: LFortran, mode tests-lfortran (the LFortran CI of the ecosystem, ~/fortran/lfortran-ci.md)
+matrix    = linux-gnu linux-nvhpc linux-oneapi linux-lfortran
 fpm       = true
 
 # fobis ecosystem check: what proves this project still works against a dependency's working copy
@@ -39,6 +40,7 @@ modes = static-gnu shared-gnu
         tests-gnu tests-gnu-debug tests-gnu-coverage
         tests-nvf tests-nvf-debug tests-nvf-oac static-selah-nvf static-selah-nvf-r4
         tests-intel tests-intel-debug
+        tests-lfortran
         static-gnu-r4 shared-gnu-r4 static-nvf-r4 shared-nvf-r4 static-intel-r4 shared-intel-r4
         tests-gnu-r4 tests-gnu-debug-r4 tests-nvf-r4 tests-nvf-oac-r4 tests-intel-r4
         tests-gnu-r16
@@ -131,6 +133,10 @@ template  = template-tests template-gnu template-debug
 help      = Tests, gfortran, coverage instrumentation (rule makecoverage)
 template  = template-tests template-gnu
 build_profile = coverage
+
+[tests-lfortran]
+help      = Tests, LFortran, optimised (fortran-toolchains matrix: family lfortran)
+template  = template-tests template-lfortran template-release
 
 [tests-nvf]
 help      = Tests, nvfortran, optimised, CPU (fortran-toolchains matrix: family nvf)
@@ -319,6 +325,13 @@ mod_dir         = mod/
 cflags_heritage = True
 colors          = True
 jobs            = 8
+
+# LFortran does not preprocess .F90 by itself: --cpp is mandatory; it reallocates an allocatable array on assignment
+# only with --realloc-lhs-arrays (as gfortran does by default)
+[template-lfortran]
+template = template-base
+compiler = lfortran
+cflags   = -c --cpp --realloc-lhs-arrays
 
 [template-gnu]
 template = template-base

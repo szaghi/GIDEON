@@ -1,0 +1,11 @@
+# The GIDEON tests that fail with LFortran, read by scripts/ci/evaluate.sh: `name  category  note`.
+# A test that fails and is not listed is a regression; a listed one that passes is fixed: remove it.
+#
+# With LFortran's main at 0.69.0-1421-g4c7b34fa2 (ghcr.io/szaghi/fortran-toolchains:lfortran-0.69-lite) the tests build
+# without any source change, SELAH and FUNDAL included, and 15 of 16 pass. The one failure is not an LFortran bug: SELAH's
+# selah_stepper.F90 (main at 196888b, line 718) writes `if (self%il .and. len_trim(self%st_scheme) > 0)` with
+# st_scheme unallocated when il is false. Fortran does not short-circuit .AND. (F2023 10.1.7): gfortran happens to skip
+# the second operand, LFortran evaluates it and stops ("Argument 1 of ... len_trim ... is unallocated"). Fixed in SELAH
+# by a nested IF; then this list is empty: make LFortran blocking, drop it from NONBLOCKING_FAMILIES in
+# scripts/ci/matrix.sh.
+gideon_vv_advection  selah-and-guard  SELAH selah_stepper.F90:718: len_trim of an unallocated st_scheme behind .and.
