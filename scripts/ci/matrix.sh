@@ -5,11 +5,12 @@
 # project's: edit it freely. The same script runs locally, in `docker run <image>` and in CI.
 #
 # The families in NONBLOCKING_FAMILIES are evaluated, not enforced, by scripts/ci/evaluate.sh: FoBiS tests-<family>
-# only, judged against scripts/ci/<family>-known-failures.txt, always exit 0. LFortran is one until that list is empty
-# (its header names the cause: a SELAH defect that LFortran exposes and gfortran does not).
+# only, judged against scripts/ci/<family>-known-failures.txt, always exit 0. None is: LFortran was until SELAH dadc9b7
+# (the guard of selah_stepper.F90 nested, since .and. need not short-circuit); since then it passes all 16 tests and is
+# blocking like any other family.
 set -euo pipefail
 
-NONBLOCKING_FAMILIES="lfortran"
+NONBLOCKING_FAMILIES=""
 case " $NONBLOCKING_FAMILIES " in *" $TOOLCHAIN_FAMILY "*) exec bash scripts/ci/evaluate.sh ;; esac
 
 echo "toolchain: $TOOLCHAIN ($TOOLCHAIN_OS, $TOOLCHAIN_FAMILY), FC=$FC"
