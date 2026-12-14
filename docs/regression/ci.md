@@ -8,7 +8,7 @@ container images with the compilers installed; they are managed by `fobis scaffo
 | Workflow | When | What runs | Where |
 |---|---|---|---|
 | [`ci.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/ci.yml) | push, pull request | `fobis fetch`, then `fobis rule --ex makecoverage-analysis`: the tests with coverage, the coverage badge, the R16P tests, the generator check, the examples, the docs check | `linux-gnu` image |
-| [`matrix.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/matrix.yml) | push, pull request | [`scripts/ci/matrix.sh`](https://github.com/szaghi/GIDEON/blob/main/scripts/ci/matrix.sh): `fobis fetch`, `fobis build --mode tests-$TOOLCHAIN_FAMILY`, `bash scripts/run_tests.sh` | `linux-gnu`, `linux-nvhpc`, `linux-oneapi` images |
+| [`matrix.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/matrix.yml) | push, pull request | [`scripts/ci/matrix.sh`](https://github.com/szaghi/GIDEON/blob/main/scripts/ci/matrix.sh): `fobis fetch`, `fobis build --mode tests-$TOOLCHAIN_FAMILY`, `bash scripts/run_tests.sh` | `linux-gnu`, `linux-nvhpc`, `linux-oneapi`, `linux-lfortran` images |
 | [`fpm.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/fpm.yml) | push, pull request | `fpm test` and `fpm build --profile release` (the tests listed in `fpm.toml`) | `linux-gnu` image |
 | [`docs.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/docs.yml) | a successful CI run on the default branch, or by hand | the formal API and the VitePress site, with CI's coverage badge, deployed to GitHub Pages | `linux-gnu` image |
 | [`release.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/release.yml), [`install.yml`](https://github.com/szaghi/GIDEON/blob/main/.github/workflows/install.yml) | a `vX.Y.Z` tag | the GitHub release, then the release installed on a fresh runner as its users do (`scripts/install.sh`, fpm) | runner |
@@ -38,7 +38,7 @@ names a procedure the library does not have, or a public entity no page names, f
 
 ## The matrix and its floating-point flags
 
-The matrix builds `tests-gnu`, `tests-nvf` or `tests-intel` (the family of the image) and runs the whole suite,
+The matrix builds `tests-gnu`, `tests-nvf`, `tests-intel` or `tests-lfortran` (the family of the image) and runs the whole suite,
 including the bitwise contracts: the mirrors and symmetries ([C3](/verification/properties)), the dispatch
 ([C4](/verification/dispatch)) and the bitwise equality with ADAM ([C5](/verification/adam)). Two compilers
 need a flag for them to hold, and the test modes set it (`fobos`, `[common-variables]`):
@@ -64,6 +64,12 @@ $FP_NVF = -Kieee -tp=haswell
   `fobos`, above). The tests use strict IEEE and a fixed target, so that every machine compiles, and the tests assert,
   the same code.
 - **gfortran** needs no flag: `-O3` (the release profile) keeps the operations as written.
+
+Every family is blocking. A family that GIDEON cannot enforce yet goes into `NONBLOCKING_FAMILIES` of `matrix.sh`,
+which hands it to [`scripts/ci/evaluate.sh`](https://github.com/szaghi/GIDEON/blob/main/scripts/ci/evaluate.sh): the
+same build and suite, judged against `scripts/ci/<family>-known-failures.txt` (an unlisted failure is a regression, a
+listed test that passes is fixed), reported in the job summary, always exit 0. LFortran was evaluated so until SELAH
+nested the guard of `selah_stepper.F90` (`.and.` need not short-circuit); the list is empty since.
 
 ## What CI does not run
 

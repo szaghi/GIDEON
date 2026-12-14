@@ -15,7 +15,7 @@ or the installer script of a release.
 | ifx | 2026.2 (locally, and the CI matrix's `linux-oneapi-2026.2` image) | `*-intel*`: libraries, tests |
 
 CI (`.github/workflows/`) builds and tests every push: `ci.yml` runs the coverage rule with gfortran (R8P, then R16P),
-`matrix.yml` the tests of each compiler family (`tests-gnu`, `tests-nvf`, `tests-intel`) in the
+`matrix.yml` the tests of each compiler family (`tests-gnu`, `tests-nvf`, `tests-intel`, `tests-lfortran`) in the
 [fortran-toolchains](https://github.com/szaghi/fortran-toolchains) images, `fpm.yml` the fpm build and tests;
 `install.yml` installs each published release as its users do. The OpenACC modes need an NVIDIA GPU and are run by
 hand.
@@ -61,6 +61,7 @@ Every program of `src/tests/` into `exe/` (`exe-r4/`, `exe-r16/` for the other k
 | `tests-nvf-oac` | the suite with the device test on the GPU; `gideon_vv_advection`, a host program, links SELAH built for the host (`static-selah-nvf`) | `-acc -gpu=cc89 -Minfo=accel -Kieee -tp=haswell` |
 | `tests-intel` | the suite, ifx (CI matrix: family intel) | `-O3 -standard-semantics -std18 -fp-model=precise` |
 | `tests-intel-debug` | all run-time checks | debug profile: `-O0 -g -check all -traceback -warn all`, `-fp-model=precise` |
+| `tests-lfortran` | the suite, LFortran (CI matrix: family lfortran) | `-O3 --cpp --realloc-lhs-arrays` |
 | `tests-gnu-r4`, `tests-gnu-debug-r4`, `tests-nvf-r4`, `tests-nvf-oac-r4`, `tests-intel-r4` | the same in single precision, into `exe-r4/` (without the ADAM comparison) | `-D_R_P_IS_R4P` |
 | `static-selah-nvf`, `static-selah-nvf-r4` | [SELAH](https://szaghi.github.io/SELAH/)'s library from `src/third_party/SELAH`, nvfortran, host (no `-acc`), into `lib/nvf/`: built by the two OpenACC test modes (FoBiS `dependon`), whose host program `gideon_vv_advection` steps with it | `-Kieee -tp=haswell` |
 | `tests-gnu-r16` | quadruple precision, host only, into `exe-r16/`: the orders of every kernel (without `gideon_vv_advection`: SELAH has no R16P build) | `-DPENF_R16P -D_R_P_IS_R16P` |
