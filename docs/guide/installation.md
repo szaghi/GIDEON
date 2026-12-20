@@ -1,9 +1,9 @@
 # Installation
 
 GIDEON is a Fortran 2018 library with one dependency, [PENF](https://github.com/szaghi/PENF) (the kinds), compiled
-from its sources by the same build. Its tests have two more: [SELAH](https://github.com/szaghi/SELAH), the source of
-the time integrators a test needs (GIDEON implements space operators only), and [FUNDAL](https://github.com/szaghi/FUNDAL),
-which SELAH uses. The library modes do not compile them. Three ways to build it: FoBiS (the project's build tool, every mode below), fpm,
+from its sources by the same build. Its tests have three more: [SELAH](https://github.com/szaghi/SELAH), the source of
+the time integrators a test needs (GIDEON implements space operators only), [FUNDAL](https://github.com/szaghi/FUNDAL),
+which SELAH uses, and [AMOS](https://github.com/szaghi/AMOS) (analytical, manufactured and Clenshaw reference solutions). The library modes do not compile them. Three ways to build it: FoBiS (the project's build tool, every mode below), fpm,
 or the installer script of a release.
 
 ## Toolchains
@@ -11,7 +11,7 @@ or the installer script of a release.
 | Compiler | Version tested | Modes |
 |---|---|---|
 | gfortran | 16.2.0 | `*-gnu*`: libraries, tests (optimised, debug, coverage), R4P, R16P, benchmark, examples |
-| nvfortran | 26.9 (NVIDIA HPC SDK) | `*-nvf*`: libraries, tests, the OpenACC tests and benchmark |
+| nvfortran | 26.9 (NVIDIA HPC SDK) | `*-nvf*`: libraries, tests, the OpenACC and OpenMP-offload GPU tests, and benchmark |
 | ifx | 2026.2 (locally, and the CI matrix's `linux-oneapi-2026.2` image) | `*-intel*`: libraries, tests |
 
 CI (`.github/workflows/`) builds and tests every push: `ci.yml` runs the coverage rule with gfortran (R8P, then R16P),
@@ -24,7 +24,7 @@ hand.
 
 ```bash
 git clone https://github.com/szaghi/GIDEON && cd GIDEON
-fobis fetch                        # PENF, and for the tests FUNDAL and SELAH, into src/third_party/
+fobis fetch                        # PENF, and for the tests FUNDAL, SELAH and AMOS, into src/third_party/
 fobis build                        # the first mode, static-gnu: lib/gnu/static/libgideon.a
 fobis build --mode tests-gnu && bash scripts/run_tests.sh
 ```
@@ -58,7 +58,8 @@ Every program of `src/tests/` into `exe/` (`exe-r4/`, `exe-r16/` for the other k
 | `tests-gnu-coverage` | coverage instrumentation (rule `makecoverage`) | coverage profile: `-O0 -g --coverage` |
 | `tests-nvf` | the suite, nvfortran, CPU (CI matrix: family nvf) | `-O4 -fast -Kieee -tp=haswell` |
 | `tests-nvf-debug` | all run-time checks | debug profile: `-O0 -g -C -traceback -Minfo=all`, `-Kieee -tp=haswell` |
-| `tests-nvf-oac` | the suite with the device test on the GPU; `gideon_vv_advection`, a host program, links SELAH built for the host (`static-selah-nvf`) | `-acc -gpu=cc89 -Minfo=accel -Kieee -tp=haswell` |
+| `tests-nvf-oac` | the suite with the device tests on the GPU; `gideon_vv_advection`, a host program, links SELAH built for the host (`static-selah-nvf`) | `-acc -gpu=cc89 -Minfo=accel -Kieee -tp=haswell` |
+| `tests-nvf-omp` | the suite with OpenMP target offload on the GPU (`OMP_TARGET_OFFLOAD=MANDATORY`, without the verbatim ADAM comparison and host SELAH programs) | `-mp=gpu -gpu=cc89 -Minfo=mp -DDEV_OMP -Kieee -tp=haswell` |
 | `tests-intel` | the suite, ifx (CI matrix: family intel) | `-O3 -standard-semantics -std18 -fp-model=precise` |
 | `tests-intel-debug` | all run-time checks | debug profile: `-O0 -g -check all -traceback -warn all`, `-fp-model=precise` |
 | `tests-lfortran` | the suite, LFortran (CI matrix: family lfortran) | `-O3 --cpp --realloc-lhs-arrays` |
@@ -73,8 +74,8 @@ are device memory, and `gideon_vv_advection`'s field is host memory; they link S
 Why `-Kieee -tp=haswell` and `-fp-model=precise`: the tests compare values bitwise, and both compilers otherwise
 reorder the arithmetic, nvfortran differently on each CPU that compiles ([Single and quadruple precision](/cookbook/precision#the-flags-of-the-bitwise-checks)).
 
-The OpenACC modes compile for compute capability 8.9 (an RTX 40xx) by default; `--varset cc80` (A100) or
-`--varset cc90` (H100) picks another: `fobis build --mode tests-nvf-oac --varset cc90`.
+The OpenACC and OpenMP-offload modes compile for compute capability 8.9 (an RTX 40xx) by default; `--varset cc80` (A100),
+`--varset cc90` (H100), `--varset iac` (A30, CUDA 12.9) or `--varset nofma` (`-Mnofma`, bitwise host/GPU checks without FMA contraction) picks another: `fobis build --mode tests-nvf-oac --varset nofma`.
 
 ### Other modes and rules
 

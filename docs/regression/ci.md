@@ -28,7 +28,7 @@ rule_6 = bash scripts/run_examples.sh           # the tutorials' and the cookboo
 rule_7 = python3 scripts/check_docs.py          # the pages against the code
 ```
 
-The coverage is the line coverage of the library and the tests summed by `gcov` (`scripts/compute-coverage.sh`); the
+The coverage is the line coverage of `src/lib/` summed by `gcov` (`scripts/compute-coverage.sh`, after `makecoverage` strips third-party and test-driver `.gcda`/`.gcno` files); the
 badge of the site reads the `coverage.json` of the last run on the default branch. The quadruple-precision build is in
 the same rule because it is where the orders of every kernel are observed ([A1](/verification/orders)): a change
 that breaks the order of a wide stencil passes every R8P test and fails here. The last three rules hold the
@@ -73,7 +73,7 @@ nested the guard of `selah_stepper.F90` (`.and.` need not short-circuit); the li
 
 ## What CI does not run
 
-- the GPU: no runner has one. The device test runs locally (`tests-nvf-oac`, [C6](/verification/device));
+- the GPU: no runner has one. The device tests run locally (`tests-nvf-oac` and `tests-nvf-omp`, [C6](/verification/device));
 - the R4P builds (`tests-*-r4`): locally, with their golden file ([Golden values](./golden));
 - the mutation run, which rebuilds the suite once per mutant ([Mutation testing](./mutation));
 - `scripts/run_report.sh`, which regenerates the data, tables, figures and casts of these pages: run it after a

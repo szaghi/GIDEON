@@ -31,6 +31,7 @@ deps_dir = src/third_party
 PENF     = https://github.com/szaghi/PENF :: branch=master
 FUNDAL   = https://github.com/szaghi/FUNDAL :: branch=main
 SELAH    = https://github.com/szaghi/SELAH :: branch=main
+AMOS     = https://github.com/szaghi/AMOS :: branch=main
 
 [modes]
 # the first mode is the default (fobis build, scripts/install.sh): the library any gfortran can build
@@ -38,7 +39,7 @@ modes = static-gnu shared-gnu
         static-nvf shared-nvf static-nvf-omp
         static-intel shared-intel
         tests-gnu tests-gnu-debug tests-gnu-coverage
-        tests-nvf tests-nvf-debug tests-nvf-oac static-selah-nvf static-selah-nvf-r4
+        tests-nvf tests-nvf-debug tests-nvf-oac tests-nvf-omp static-selah-nvf static-selah-nvf-r4
         tests-intel tests-intel-debug
         tests-lfortran
         static-gnu-r4 shared-gnu-r4 static-nvf-r4 shared-nvf-r4 static-intel-r4 shared-intel-r4
@@ -52,6 +53,7 @@ modes = static-gnu shared-gnu
 $EXDIRS = PENF/src/tests/ PENF/src/third_party/ PENF/scripts/ PENF/docs/
           FUNDAL/src/tests/ FUNDAL/src/examples/ FUNDAL/docs/ FUNDAL/compilers_proofs/ FUNDAL/scripts/
           SELAH/src/tests/ SELAH/src/bench/ SELAH/src/third_party/ SELAH/docs/ SELAH/scripts/ SELAH/notes/
+          AMOS/src/tests/ AMOS/src/third_party/ AMOS/scripts/ AMOS/docs/ AMOS/python/ AMOS/vault/
 $STD_GNU = -std=f2018
 $STD_INT = -standard-semantics -std18
 # ifx's default fp-model (fast=1) reassociates inlined arithmetic: the pair form's exact symmetries and the bitwise
@@ -65,6 +67,8 @@ $FP_INT  = -fp-model=precise
 $FP_NVF = -Kieee -tp=haswell
 # NVIDIA compute capability of the OpenACC modes; override with --varset (e.g. --varset cc90)
 $GPU_CC = cc89
+$NVF_NOFMA =
+$MNOFMA =
 
 [varset:cc80]
 $GPU_CC = cc80
@@ -78,6 +82,11 @@ $GPU_CC = cc90
 # CNR-IAC medooza's A30 nodes: their drivers (545, 575) cannot run CUDA 13, so cc80 with CUDA 12.9 (as SELAH's)
 [varset:iac]
 $GPU_CC = cc80,cuda12.9
+
+# Disable FMA contraction on nvfortran GPU/host verification runs (`--varset nofma`)
+[varset:nofma]
+$NVF_NOFMA = ,nofma
+$MNOFMA    = -Mnofma -DGIDEON_NOFMA
 
 # ── library modes ────────────────────────────────────────────────────────────
 [static-gnu]
@@ -179,11 +188,25 @@ cflags_heritage = False
 [tests-nvf-oac]
 help      = Tests, nvfortran, OpenACC on the GPU of compute capability $GPU_CC
 template  = template-tests template-nvf template-release
-cflags    = -c -acc -gpu=$GPU_CC -Minfo=accel $FP_NVF
-lflags    = -acc -gpu=$GPU_CC
+cflags    = -c -acc -gpu=$GPU_CC$NVF_NOFMA -Minfo=accel $FP_NVF $MNOFMA
+lflags    = -acc -gpu=$GPU_CC$NVF_NOFMA $MNOFMA
 # the time integrator of the programs that use it: SELAH built for the host (their fields are host memory),
 # linked; under -acc without its device build SELAH's directives would not compile (FUNDAL's host branch)
 dependon  = fobos:static-selah-nvf
+exclude_dirs = $EXDIRS src/third_party/SELAH/ src/third_party/FUNDAL/
+
+[tests-nvf-omp]
+help      = Tests, nvfortran, OpenMP offload to the GPU of compute capability $GPU_CC (DEV_OMP)
+template  = template-tests template-nvf template-release
+cflags    = -c -mp=gpu -gpu=$GPU_CC$NVF_NOFMA -Minfo=mp -DDEV_OMP $FP_NVF $MNOFMA
+lflags    = -mp=gpu -gpu=$GPU_CC$NVF_NOFMA $MNOFMA
+exclude   = src/tests/adam_fdv_operators_library.F90
+            src/tests/adam_fnl_fdv_operators_library.F90
+            src/tests/gideon_test_adam.F90
+            src/tests/gideon_test_lines_registry.F90
+            src/tests/gideon_test_lines.F90
+            src/tests/gideon_test_lines_golden.F90
+            src/tests/gideon_vv_advection.F90
 exclude_dirs = $EXDIRS src/third_party/SELAH/ src/third_party/FUNDAL/
 
 [tests-intel]
@@ -295,8 +318,8 @@ cflags    = -c $FP_NVF
 [tests-nvf-oac-r4]
 help      = Tests, nvfortran, OpenACC on the GPU of compute capability $GPU_CC, single precision (R_P = R4P)
 template  = template-r4-tests template-tests template-nvf template-release
-cflags    = -c -acc -gpu=$GPU_CC -Minfo=accel $FP_NVF
-lflags    = -acc -gpu=$GPU_CC
+cflags    = -c -acc -gpu=$GPU_CC$NVF_NOFMA -Minfo=accel $FP_NVF $MNOFMA
+lflags    = -acc -gpu=$GPU_CC$NVF_NOFMA $MNOFMA
 # the R4P exclusions: ADAM's code
 exclude   = src/tests/adam_fdv_operators_library.F90
             src/tests/adam_fnl_fdv_operators_library.F90
@@ -421,6 +444,8 @@ help   = Build the tests with coverage instrumentation and run them
 rule_1 = fobis clean --mode tests-gnu-coverage
 rule_2 = fobis build --mode tests-gnu-coverage
 rule_3 = bash scripts/run_tests.sh
+# measure strictly GIDEON's src/lib/: strip fetched dependencies and test-driver gcda/gcno artefacts (szaghi/GIDEON#4 D3)
+rule_4 = find . \( -name 'penf*.gc*' -o -name 'fundal*.gc*' -o -name 'selah*.gc*' -o -name 'amos*.gc*' -o -name 'adam_*.gc*' -o -name 'gideon_test_*.gc*' -o -name 'gideon_vv_*.gc*' \) -delete
 
 [rule-makecoverage-analysis]
 help   = What CI runs: coverage (the badge JSON docs/public/coverage.json), R16P tests, generator, examples, docs check

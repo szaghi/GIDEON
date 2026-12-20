@@ -13,6 +13,7 @@ PENF = { git="https://github.com/szaghi/PENF.git", branch="master" }
 # the tests take their time integrators from SELAH (SELAH issue #2); FUNDAL comes with SELAH's own manifest
 [dev-dependencies]
 SELAH = { git="https://github.com/szaghi/SELAH.git", branch="main" }
+AMOS  = { git="https://github.com/szaghi/AMOS.git", branch="main" }
 
 [library]
 source-dir = "src/lib"
@@ -85,3 +86,8 @@ main = "gideon_test_spectral.F90"
 name = "gideon_vv_advection"
 source-dir = "src/tests"
 main = "gideon_vv_advection.F90"
+
+[[test]]
+name = "gideon_test_amos"
+source-dir = "src/tests"
+main = "gideon_test_amos.F90"

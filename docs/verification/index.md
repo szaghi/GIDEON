@@ -128,6 +128,7 @@ The programs and the page of each:
 | `gideon_test_golden` | [Golden values](/regression/golden) | every (one golden file per kind) |
 | `gideon_test_lines_golden` | [Golden values](/regression/golden) | every (the compact operators) |
 | `gideon_test_kinds` | the kinds reach a client through `use gideon` | every |
+| `gideon_test_amos` | [A2 3-D operators](./operators-3d), [C6 Host and device](./device) | every (R4P, R8P, R16P, OpenACC, OpenMP target) |
 
 ## From the data to the pages
 

@@ -75,7 +75,7 @@ features:
       width: 44
       height: 44
     title: Verification you can read
-    details: Sixteen programs, also the test suite. Rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and all 29 compact operators observed in quadruple precision, the 3-D operators, spectral properties with an advection animation, the upwind–central split, the line solvers against a dense solve, a compact–WENO coupling at a step, golden values.
+    details: Seventeen programs, also the test suite. Rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and all 29 compact operators observed in quadruple precision, the 3-D operators and 3-D finite-volume deconvolution against analytical and Clenshaw reference solutions, spectral properties with an advection animation, the upwind–central split, the line solvers against a dense solve, a compact–WENO coupling at a step, golden values.
     link: /verification/
     linkText: Verification
   - icon:
@@ -84,7 +84,7 @@ features:
       width: 44
       height: 44
     title: Three compilers, CPU and GPU
-    details: gfortran, nvfortran and ifx, debug and optimised, plus the OpenACC build on the GPU; single, double and quadruple precision; built with FoBiS or fpm. A mutation run catches 30 of 30 planted defects; the tutorials' code is compiled and run in CI.
+    details: gfortran, nvfortran and ifx, debug and optimised, plus the OpenACC and OpenMP-offload builds on the GPU; single, double and quadruple precision; built with FoBiS or fpm. A mutation run catches 30 of 30 planted defects; the tutorials' code is compiled and run in CI.
     link: /guide/installation
     linkText: Installation
 ---
@@ -125,7 +125,7 @@ into your own project.</p>
 git clone https://github.com/szaghi/GIDEON && cd GIDEON
 fobis fetch                                                # PENF
 fobis build --mode static-gnu                              # libgideon.a
-fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 16 programs
+fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 17 programs
 ```
 
 ```bash [Installer]

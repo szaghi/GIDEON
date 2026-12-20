@@ -2,7 +2,7 @@
 
 | ID | Group | Type | Backends | Figure | Program |
 |---|---|---|---|---|---|
-| C6 | Contracts | C | GPU (nvfortran OpenACC, `tests-nvf-oac`); CPU builds check the device path on the host | no | `gideon_test_device` |
+| C6 | Contracts | C | GPU (nvfortran OpenACC `tests-nvf-oac` and OpenMP offload `tests-nvf-omp`); CPU builds check the device path on the host | no | `gideon_test_device`, `gideon_test_amos` |
 
 ## Case and scope
 
@@ -39,7 +39,7 @@ The OpenACC run:
 
 ## Findings
 
-- Every kernel computes on the device within the contraction tolerance; no failure.
+- Every kernel computes on the device within the contraction tolerance; no failure. Fused `AMOS + GIDEON` algebraic Clenshaw, 3-D operator and compact line-solve kernels (`gideon_test_amos`) also match the host bit for bit (`0` differing bits) under `tests-nvf-oac --varset nofma` and execute on the GPU under mandatory OpenMP target offload (`OMP_TARGET_OFFLOAD=MANDATORY`, `tests-nvf-omp`).
 - On the GPU a share of the values (in the table) differs from the host's in the last bits, by a few ε of the scale
   at most: the device code and the host code contract multiply-adds differently. On the host, the three kinds of the
   gfortran build agree bitwise with the host path of the same kernels.
