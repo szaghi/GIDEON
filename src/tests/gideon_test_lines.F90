@@ -27,7 +27,7 @@ program gideon_test_lines
 !< the solve's backward error (relative eps to the band, on a solution of size sum|w| max|q| / h^n / s), both through
 !< the inverse band, whose norm is 1/s. (The first version of this test, before any run, had F = 1/s: it omitted the
 !< solve's backward error, and the L4 check failed by up to 1.3 times on the fourth-order operators.)
-use penf, only : I4P, R_P
+use penf, only : I4P, R8P, R_P
 use gideon_test_lines_registry
 implicit none
 real(R_P),    parameter :: PI = 3.14159265358979323846264338327950288_R_P
@@ -36,17 +36,37 @@ integer(I4P), parameter :: KMAX = 14_I4P      !< N = 2^(k+2), k = 1..KMAX.
 integer(I4P), parameter :: NSYM = 64_I4P      !< Line of the symbol check.
 real(R_P),    parameter :: AF = 0.45_R_P      !< alpha_f of the filters in L2, L4, L5.
 integer(I4P)            :: fails, checks
+character(4096)         :: report_dir
+integer                 :: rlen, ucsv, ios
+logical                 :: report
 
+call get_environment_variable('GIDEON_REPORT_DIR', report_dir, length=rlen)
+report = rlen > 0
+if (report) then
+   open(newunit=ucsv, file=trim(report_dir)//'/lines-order-r'//kind_tag()//'.csv', action='write', status='replace', &
+        iostat=ios)
+   if (ios /= 0) error stop 'gideon_test_lines: cannot write into GIDEON_REPORT_DIR'
+   write(ucsv, '(A)') 'operator,design,k,h,e,floor,resolved'
+endif
 fails = 0 ; checks = 0
 call check_rows
 call check_mirrors
 call check_orders
 call check_symbols
 call check_device
+if (report) close(ucsv)
 print '(A,I0,A,I0,A,I0)', 'gideon_test_lines: ', NL, ' compact operators, ', checks, ' checks, failures ', fails
 if (fails > 0) error stop 'gideon_test_lines: failed'
 print '(A)', 'gideon_test_lines: ok'
 contains
+   function kind_tag() result(tag)
+   !< The bits of the working kind, the suffix of the report files: 32, 64 or 128.
+   character(:), allocatable :: tag
+   character(8)              :: buf
+   write(buf, '(I0)') storage_size(1._R_P)
+   tag = trim(buf)
+   endfunction kind_tag
+
    pure function gp(k, x) result(v)
    !< k-th derivative (k >= -1, -1 a primitive) of the periodic g.
    integer(I4P), intent(in) :: k
@@ -257,6 +277,13 @@ contains
             if (abs(p(k) - p(k+1)) <= 0.25_R_P) kbest = k
          endif
       enddo
+      if (report) then
+         do k=1, KMAX
+            write(ucsv, '(A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",L1)') &
+               trim(lname(id)), lorder(id), k, real(2*PI/(2**(k + 2)), R8P), &
+               real(e(k), R8P), real(noise(k), R8P), ok(k)
+         enddo
+      endif
       checks = checks + 1
       if (kbest == 0) then
          unresolved = unresolved + 1

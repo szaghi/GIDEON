@@ -24,7 +24,7 @@ program gideon_test_coupling
 !< - the device: NLD coupled lines (random data and masks), one per thread, against the host within 64 eps F sum|w|
 !<   max|u| (bitwise without OpenACC).
 use, intrinsic :: iso_fortran_env, only : real64, real128
-use penf, only : I4P, R_P
+use penf, only : I4P, R8P, R_P
 use gideon
 implicit none
 integer,      parameter :: RD = merge(real128, real64, real128 > 0) !< Kind of the conservation sum.
@@ -33,16 +33,36 @@ integer(I4P), parameter :: KMAX = 12_I4P
 integer(I4P), parameter :: FLAG_CELLS = 3_I4P
 real(R_P),    parameter :: PMAX = 1.5_R_P !< A bound of |prim| on [0, 1].
 integer(I4P)            :: fails, checks, iop
+character(4096)         :: report_dir
+integer                 :: rlen, ucsv, ios
+logical                 :: report
 
+call get_environment_variable('GIDEON_REPORT_DIR', report_dir, length=rlen)
+report = rlen > 0
+if (report) then
+   open(newunit=ucsv, file=trim(report_dir)//'/coupling-order-r'//kind_tag()//'.csv', action='write', status='replace', &
+        iostat=ios)
+   if (ios /= 0) error stop 'gideon_test_coupling: cannot write into GIDEON_REPORT_DIR'
+   write(ucsv, '(A)') 'operator,design,k,h,e,floor,resolved'
+endif
 fails = 0 ; checks = 0
 do iop=5, 7, 2
    call check_line(iop)
 enddo
 call check_device
+if (report) close(ucsv)
 print '(A,I0,A,I0)', 'gideon_test_coupling: 2 operators, ', checks, ' checks, failures ', fails
 if (fails > 0) error stop 'gideon_test_coupling: failed'
 print '(A)', 'gideon_test_coupling: ok'
 contains
+   function kind_tag() result(tag)
+   !< The bits of the working kind, the suffix of the report files: 32, 64 or 128.
+   character(:), allocatable :: tag
+   character(8)              :: buf
+   write(buf, '(I0)') storage_size(1._R_P)
+   tag = trim(buf)
+   endfunction kind_tag
+
    pure function prim(x) result(v)
    !< A primitive of the smooth part and of the step.
    real(R_P), intent(in) :: x
@@ -164,6 +184,13 @@ contains
          if (abs(p(k) - p(k+1)) <= 0.25_R_P) kbest = k
       endif
    enddo
+   if (report) then
+      do k=1, KMAX
+         write(ucsv, '(A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",L1)') &
+            'fv_face_pbl', order, order, k, real(1._R_P/(2**(k + 5)), R8P), &
+            real(e(k), R8P), real(noise(k), R8P), ok(k)
+      enddo
+   endif
    checks = checks + 1
    if (kbest == 0) then
       print '(A,I0,A)', 'gideon_test_coupling: pbl', order, ' away from the step: unresolved in this precision'

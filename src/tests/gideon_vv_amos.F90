@@ -39,7 +39,7 @@ if (report) then
    open(newunit=ucsv, file=trim(report_dir)//'/amos-a7-r'//kind_tag()//'.csv', action='write', status='replace', &
         iostat=ios)
    if (ios /= 0) error stop 'gideon_vv_amos: cannot open report CSV'
-   write(ucsv, '(A)') 'section,scheme,order,n,h,err_linf,divb_drift'
+   write(ucsv, '(A)') 'section,scheme,order,n,h,err_linf,divb_drift,floor'
    open(newunit=uprf, file=trim(report_dir)//'/amos-becker-r'//kind_tag()//'.csv', action='write', status='replace', &
         iostat=ios)
    if (ios /= 0) error stop 'gideon_vv_amos: cannot open Becker profile CSV'
@@ -93,7 +93,7 @@ contains
    subroutine maxwell_curl_explicit(ord, n, dxyz, f, curl_f)
    !< Periodic 3-D explicit curl `gideon_fd_curl_c{2,4,6,8}` over `f(1:3, 1:n, 1:n, 1:n)`.
    integer(I4P), intent(in)  :: ord, n
-   real(R_P),    intent(in)  :: dxyz(3), f(3, n, n, n)
+   real(R_P),    intent(in)  :: dxyz(3), f(1:, 1:, 1:, 1:)
    real(R_P),    intent(out) :: curl_f(3, n, n, n)
    real(R_P)                 :: fy_x(-4:4), fz_x(-4:4), fx_y(-4:4), fz_y(-4:4), fx_z(-4:4), fy_z(-4:4)
    integer(I4P)              :: s, ix, iy, iz, m, ip
@@ -123,7 +123,7 @@ contains
    subroutine maxwell_div_explicit(ord, n, dxyz, b, div_b)
    !< Periodic 3-D explicit divergence `gideon_fd_divergence_c{2,4,6,8}` over `b(1:3, 1:n, 1:n, 1:n)`.
    integer(I4P), intent(in)  :: ord, n
-   real(R_P),    intent(in)  :: dxyz(3), b(3, n, n, n)
+   real(R_P),    intent(in)  :: dxyz(3), b(1:, 1:, 1:, 1:)
    real(R_P),    intent(out) :: div_b(n, n, n)
    real(R_P)                 :: bx_x(-4:4), by_y(-4:4), bz_z(-4:4)
    integer(I4P)              :: s, ix, iy, iz, m, ip
@@ -179,7 +179,7 @@ contains
    subroutine maxwell_curl_compact(ord, n, dxyz, f, curl_f)
    !< Periodic 3-D directional compact curl using `gideon_fd_d1_p{4,6,8}` line solves along x, y, z.
    integer(I4P), intent(in)  :: ord, n
-   real(R_P),    intent(in)  :: dxyz(3), f(3, n, n, n)
+   real(R_P),    intent(in)  :: dxyz(3), f(1:, 1:, 1:, 1:)
    real(R_P),    intent(out) :: curl_f(3, n, n, n)
    real(R_P)                 :: u1(n), u2(n), d1(n), d2(n)
    integer(I4P)              :: ix, iy, iz
@@ -233,7 +233,7 @@ contains
    subroutine maxwell_div_compact(ord, n, dxyz, b, div_b)
    !< Periodic 3-D directional compact divergence matching `maxwell_curl_compact`.
    integer(I4P), intent(in)  :: ord, n
-   real(R_P),    intent(in)  :: dxyz(3), b(3, n, n, n)
+   real(R_P),    intent(in)  :: dxyz(3), b(1:, 1:, 1:, 1:)
    real(R_P),    intent(out) :: div_b(n, n, n)
    real(R_P)                 :: u1(n), d1(n)
    integer(I4P)              :: ix, iy, iz
@@ -404,9 +404,9 @@ contains
          if (n_cur == 16_I4P .and. ord == 4_I4P) err_c4 = e_run(ig)
          if (n_cur == 16_I4P .and. ord == 6_I4P) err_c6 = e_run(ig)
          if (report) then
-            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
                'maxwell3d', trim(sname), ord, n_cur, real(1.0_R_P / real(n_cur, R_P), R8P), &
-               real(e_run(ig), R8P), real(d_run(ig), R8P)
+               real(e_run(ig), R8P), real(d_run(ig), R8P), real(32.0_R_P * epsilon(1.0_R_P) * real(n_cur, R_P), R8P)
          endif
          checks = checks + 1_I4P
          if (d_run(ig) > 500.0_R_P * epsilon(1.0_R_P)) then
@@ -443,9 +443,9 @@ contains
          if (n_cur == 16_I4P .and. ord == 4_I4P) err_p4 = e_run(ig)
          if (n_cur == 16_I4P .and. ord == 6_I4P) err_p6 = e_run(ig)
          if (report) then
-            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
                'maxwell3d', trim(sname), ord, n_cur, real(1.0_R_P / real(n_cur, R_P), R8P), &
-               real(e_run(ig), R8P), real(d_run(ig), R8P)
+               real(e_run(ig), R8P), real(d_run(ig), R8P), real(64.0_R_P * epsilon(1.0_R_P) * real(n_cur, R_P), R8P)
          endif
          checks = checks + 1_I4P
          if (d_run(ig) > 500.0_R_P * epsilon(1.0_R_P)) then
@@ -498,8 +498,8 @@ contains
    real(R_P)                      :: h, dt, dxyz(3), x0, y0, z0, x, y, z, a_v(3), b_v(3), j_v(3), c_b(3), c_d(3)
    real(R_P)                      :: by_x(-3:3), bz_x(-3:3), bx_y(-3:3), bz_y(-3:3), bx_z(-3:3), by_z(-3:3)
    real(R_P)                      :: dy_x(-3:3), dz_x(-3:3), dx_y(-3:3), dz_y(-3:3), dx_z(-3:3), dy_z(-3:3)
-   real(R_P)                      :: e_cav(2), p_obs
-   integer(I4P)                   :: io, ord, s, ig, ix, iy, iz, m, ks
+   real(R_P)                      :: e_cav(3), p_obs
+   integer(I4P)                   :: io, ord, s, ig, ng_cav, ix, iy, iz, m, ks
 
    par         = amos_default_params()
    par%mode_id = AMOS_CAVITY_COIL_GAUSSIAN
@@ -520,10 +520,11 @@ contains
    call st%initialize(SCHEME_RK4, FORM_BUTCHER, lb=[1_I4P, 1_I4P, 1_I4P, 1_I4P], ub=[6_I4P, N_SUB, N_SUB, N_SUB], &
                       components=.true.)
 
+   ng_cav = merge(3_I4P, 2_I4P, report)
    do io = 1_I4P, 3_I4P
       ord = ORDS(io)
       s   = ord / 2_I4P
-      do ig = 1_I4P, 2_I4P
+      do ig = 1_I4P, ng_cav
          h    = 0.024_R_P * (0.5_R_P ** (ig - 1_I4P))
          dxyz = [h, 0.95_R_P * h, 1.05_R_P * h]
          dt   = 0.004_R_P
@@ -596,9 +597,9 @@ contains
          call st%finish_step(bx, dt, q)
          e_cav(ig) = maxval(abs(q - q0)) / dt
          if (report) then
-            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
                'pec_cavity', 'fd_curl_c', ord, ord, N_SUB * (2_I4P ** (ig - 1_I4P)), real(h, R8P), &
-               real(e_cav(ig), R8P), 0.0_R8P
+               real(e_cav(ig), R8P), 0.0_R8P, real(16.0_R_P * epsilon(1.0_R_P) / h, R8P)
          endif
       enddo
       if ((.not. is_r4) .or. ord <= 2_I4P) then
@@ -762,21 +763,22 @@ contains
    integer(I4P), parameter :: F_ORDS(4) = [2_I4P, 4_I4P, 6_I4P, 8_I4P]
    integer(I4P), parameter :: NBK = 80_I4P
    type(amos_params_t)     :: par_mhd, par_bkr
-   real(R_P), allocatable  :: u0(:), u1(:), ex(:), wf_loc(:), zf_loc(:)
-   real(R_P)               :: e_adv(2), h, xc, p_obs, af
+   real(R_P), allocatable  :: u0(:), u1(:), ex(:), wf_loc(:), zf_loc(:), ub_prev(:)
+   real(R_P)               :: e_adv(3), h, xc, p_obs, af, delta_l1, err_l1
    real(R_P)               :: unyq(64), f_exp(64), f_cmp(64), qw(-5:5), w1(64), z1(64)
-   real(R_P)               :: e_fexp(2), e_fcmp(2), err_fexp6, err_fcmp6
+   real(R_P)               :: e_fexp(3), e_fcmp(3), err_fexp6, err_fcmp6
    real(R_P)               :: ub0(NBK), ub_ex(NBK), ub_c6(NBK), ub_hyb(NBK), tv0, tv_c6, tv_hyb
    logical                 :: m_ok, e_ok
-   integer(I4P)            :: io, ord, ig, n, i, q, m, ip, s
+   integer(I4P)            :: io, ord, ig, ng_1d, n, n_prev, i, q, m, ip, s
 
    par_mhd         = amos_default_params()
    par_mhd%mode_id = AMOS_MHD_MMS_GLM_TELEGRAPH
 
+   ng_1d = merge(3_I4P, 2_I4P, report)
    ! 2A: Smooth periodic AMOS advection with sigma = 1 (bl3, bl5, bl7 = c4/c6/c8 + bdiss * face_diss)
    do io = 1_I4P, 3_I4P
       ord = C_ORDS(io)
-      do ig = 1_I4P, 2_I4P
+      do ig = 1_I4P, ng_1d
          n = 32_I4P * (2_I4P ** (ig - 1_I4P))
          h = 1.0_R_P / real(n, R_P)
          allocate(u0(n), u1(n), ex(n))
@@ -792,8 +794,9 @@ contains
          call advect_1d_diss(n, ord, 1_I4P, .false., 0.15_R_P, u0, u1, m_ok, e_ok)
          e_adv(ig) = maxval(abs(u1 - ex))
          if (report) then
-            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
-               'upwind_split', 'fv_face_bl', ord - 1_I4P, ord - 1_I4P, n, real(h, R8P), real(e_adv(ig), R8P), 0.0_R8P
+            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               'upwind_split', 'fv_face_bl', ord - 1_I4P, ord - 1_I4P, n, real(h, R8P), real(e_adv(ig), R8P), &
+               0.0_R8P, real(32.0_R_P * epsilon(1.0_R_P) / h, R8P)
          endif
          checks    = checks + 2_I4P
          if (.not. m_ok) then
@@ -852,7 +855,7 @@ contains
       endif
 
       ! Smooth order preservation on AMOS periodic magnetic wave
-      do ig = 1_I4P, 2_I4P
+      do ig = 1_I4P, ng_1d
          n = 32_I4P * (2_I4P ** (ig - 1_I4P))
          h = 1.0_R_P / real(n, R_P)
          allocate(u0(n), u1(n), ex(n))
@@ -878,10 +881,12 @@ contains
          e_fexp(ig) = maxval(abs(u1 - u0))
          e_fcmp(ig) = maxval(abs(ex - u0))
          if (report) then
-            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
-               'filter', 'fd_filter_c', ord, ord, n, real(h, R8P), real(e_fexp(ig), R8P), 0.0_R8P
-            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
-               'filter', 'fd_filter_p', ord, ord, n, real(h, R8P), real(e_fcmp(ig), R8P), 0.0_R8P
+            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               'filter', 'fd_filter_c', ord, ord, n, real(h, R8P), real(e_fexp(ig), R8P), 0.0_R8P, &
+               real(16.0_R_P * epsilon(1.0_R_P), R8P)
+            write(ucsv, '(A,",",A,I0,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               'filter', 'fd_filter_p', ord, ord, n, real(h, R8P), real(e_fcmp(ig), R8P), 0.0_R8P, &
+               real(32.0_R_P * epsilon(1.0_R_P), R8P)
          endif
          if (ord == 6_I4P .and. ig == 1_I4P) then
             err_fexp6 = e_fexp(1)
@@ -956,6 +961,39 @@ contains
          write(uprf, '(ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
             real(xc, R8P), real(ub_ex(i), R8P), real(ub_c6(i), R8P), real(ub_hyb(i), R8P)
       enddo
+      ! 2D: 4-grid Solution-Verification sweep (N = 40, 80, 160, 320, r = 2) on Becker shock-pair advection (L1 norm)
+      do ig = 1_I4P, 4_I4P
+         n = 40_I4P * (2_I4P ** (ig - 1_I4P))
+         h = 1.0_R_P / real(n, R_P)
+         allocate(u0(n), u1(n), ex(n))
+         do i = 1_I4P, n
+            xc    = (real(i, R_P) - 0.5_R_P) * h
+            u0(i) = 0.0_R_P
+            ex(i) = 0.0_R_P
+            do q = 1_I4P, 4_I4P
+               u0(i) = u0(i) + amos_gl4_weight(q) * becker_pair_profile(amos_gl4_point(xc, h, q), par_bkr)
+               ex(i) = ex(i) + amos_gl4_weight(q) * becker_pair_profile(amos_gl4_point(xc, h, q) - 0.25_R_P, par_bkr)
+            enddo
+         enddo
+         call advect_1d_diss(n, 6_I4P, 2_I4P, .true., 0.25_R_P, u0, u1, m_ok, e_ok)
+         err_l1   = sum(abs(u1 - ex)) / real(n, R_P)
+         delta_l1 = 0.0_R_P
+         if (ig > 1_I4P) then
+            n_prev = n / 2_I4P
+            do i = 1_I4P, n_prev
+               delta_l1 = delta_l1 + abs(0.5_R_P * (u1(2_I4P * i - 1_I4P) + u1(2_I4P * i)) - ub_prev(i))
+            enddo
+            delta_l1 = delta_l1 / real(n_prev, R_P)
+            deallocate(ub_prev)
+         endif
+         allocate(ub_prev(n))
+         ub_prev = u1
+         write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+            'becker_solvv', 'fv_face_c6', 1_I4P, n, real(h, R8P), real(err_l1, R8P), real(delta_l1, R8P), &
+            real(2.0e-14_R8P + 32.0_R8P * real(epsilon(1.0_R_P), R8P), R8P)
+         deallocate(u0, u1, ex)
+      enddo
+      if (allocated(ub_prev)) deallocate(ub_prev)
    endif
    endsubroutine check_dissipation_filters_and_becker
 endprogram gideon_vv_amos

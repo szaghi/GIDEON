@@ -19,4 +19,5 @@
 | FV upwind d6 (ADAM: none) | 0 | 0 | 0 | 5 |  | C |
 | 3-D operators, FNL (directional) signature | 80 | 0 | 0 | 0 |  |  |
 | 3-D operators, CPU (cube) signature | 80 | 0 | 0 | 0 |  |  |
-| **total** | **279** | **20** | **8** | **43** |  |  |
+| Run-time-indexed rows (`FD1_CC`, `FV1_CC`) | 50 | 0 | 0 | 0 |  |  |
+| **total** | **329** | **20** | **8** | **43** |  |  |

@@ -111,9 +111,116 @@ if (err(2) >= err(1)) then
    print '(A)', 'FOURTH ORDER NOT BETTER THAN SECOND'
 endif
 call st%destroy
+if (report) call write_advection_vv_csv
 if (fails > 0) error stop 'gideon_vv_advection: failed'
 print '(A)', 'gideon_vv_advection: ok'
 contains
+   function kind_tag() result(tag)
+   !< The bits of the working kind, the suffix of the report files: 32 or 64.
+   character(:), allocatable :: tag
+   character(8)              :: buf
+   write(buf, '(I0)') storage_size(1._R_P)
+   tag = trim(buf)
+   endfunction kind_tag
+
+   subroutine write_advection_vv_csv
+   !< Multi-grid (N = 256, 512, 1024, 2048, r = 2) Code-Verification + Solution-Verification (Roache GCI) sweep for report.
+   integer(I4P), parameter        :: N_SWEEP(4) = [256_I4P, 512_I4P, 1024_I4P, 2048_I4P]
+   integer(I4P), parameter        :: DES_ORD(3) = [2_I4P, 4_I4P, 2_I4P]
+   real(R_P), allocatable, target :: ug(:)
+   real(R_P), allocatable         :: ug_ex(:), ug_prev(:), wg(:)
+   real(R_P), pointer             :: ugs(:), rg(:)
+   type(stepper)                  :: stg
+   type(box)                      :: bxg
+   real(R_P)                      :: hg, dtg, tg, dval, err_inf, err_l1, delta_l1, a_l, b_l
+   integer(I4P)                   :: ik, ig, ng, ng_prev, nst, ist, iks, j, q, ucsv, ios
+   real(R_P), parameter :: XQ(5) = [-0.9061798459386639927976268782993929651_R_P, &
+                                    -0.5384693101056830910363144207002088049_R_P, &
+                                     0._R_P, &
+                                     0.5384693101056830910363144207002088049_R_P, &
+                                     0.9061798459386639927976268782993929651_R_P]
+   real(R_P), parameter :: WQ(5) = [0.2369268850561890875142640407199173626_R_P, &
+                                    0.4786286704993664680412915148356381929_R_P, &
+                                    0.5688888888888888888888888888888888889_R_P, &
+                                    0.4786286704993664680412915148356381929_R_P, &
+                                    0.2369268850561890875142640407199173626_R_P]
+
+   open(newunit=ucsv, file=trim(report_dir)//'/advection-vv-r'//kind_tag()//'.csv', action='write', status='replace', &
+        iostat=ios)
+   if (ios /= 0) error stop 'gideon_vv_advection: cannot write advection-vv CSV'
+   write(ucsv, '(A)') 'kernel,design,n,h,err_linf,err_l1,delta_sol_l1,floor'
+
+   do ik = 1_I4P, NK
+      do ig = 1_I4P, 4_I4P
+         ng  = N_SWEEP(ig)
+         hg  = 1._R_P / real(ng, R_P)
+         dtg = CFL * hg
+         nst = nint(real(PERIODS, R_P) / dtg)
+         dtg = real(PERIODS, R_P) / real(nst, R_P)
+         allocate(ug(ng), ug_ex(ng), wg(1-G:ng+G))
+         do j = 1_I4P, ng
+            a_l = (j - 1_I4P) * hg ; b_l = j * hg
+            ug(j) = 0._R_P ; ug_ex(j) = 0._R_P
+            do q = 1_I4P, 5_I4P
+               ug(j)    = ug(j)    + WQ(q) * u_exact(0.5_R_P * (a_l + b_l) + 0.5_R_P * (b_l - a_l) * XQ(q))
+               ug_ex(j) = ug_ex(j) + WQ(q) * u_exact(0.5_R_P * (a_l + b_l) + 0.5_R_P * (b_l - a_l) * XQ(q) &
+                                                     - real(PERIODS, R_P))
+            enddo
+            ug(j)    = 0.5_R_P * ug(j)
+            ug_ex(j) = 0.5_R_P * ug_ex(j)
+         enddo
+         bxg = box_interior(lb=[1_I4P], ub=[ng], ngc=0_I4P, components=.false.)
+         call stg%initialize(SCHEME_RK4, FORM_BUTCHER, lb=[1_I4P], ub=[ng], components=.false.)
+         do ist = 1_I4P, nst
+            call stg%begin_step(bxg, ug)
+            do iks = 1_I4P, stg%stages()
+               call stg%begin_stage(iks, bxg, dtg, ug)
+               if (stg%stage_state_is_q(iks)) then
+                  ugs => ug
+               else
+                  call stg%stage_state_view(ugs)
+               endif
+               call stg%rhs_register_view(rg)
+               wg(1:ng)      = ugs
+               wg(1-G:0)     = ugs(ng-G+1:ng)
+               wg(ng+1:ng+G) = ugs(1:G)
+               do j = 1_I4P, ng
+                  select case (ik)
+                  case (1_I4P) ; call gideon_fv_d1_c2(wg(j-1:j+1), hg, dval)
+                  case (2_I4P) ; call gideon_fv_d1_c4(wg(j-2:j+2), hg, dval)
+                  case (3_I4P) ; call gideon_fv_d1_ul2(wg(j-2:j), hg, dval)
+                  endselect
+                  rg(j) = -dval
+               enddo
+               call stg%end_stage(iks, bxg, dtg, ug)
+            enddo
+            call stg%finish_step(bxg, dtg, ug)
+            tg = ist * dtg
+         enddo
+         call stg%destroy
+         err_inf  = maxval(abs(ug - ug_ex))
+         err_l1   = sum(abs(ug - ug_ex)) / real(ng, R_P)
+         delta_l1 = 0._R_P
+         if (ig > 1_I4P) then
+            ng_prev = ng / 2_I4P
+            do j = 1_I4P, ng_prev
+               delta_l1 = delta_l1 + abs(0.5_R_P * (ug(2_I4P * j - 1_I4P) + ug(2_I4P * j)) - ug_prev(j))
+            enddo
+            delta_l1 = delta_l1 / real(ng_prev, R_P)
+            deallocate(ug_prev)
+         endif
+         allocate(ug_prev(ng))
+         ug_prev = ug
+         write(ucsv, '(A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+            trim(NAMES(ik)), DES_ORD(ik), ng, real(hg, R8P), real(err_inf, R8P), real(err_l1, R8P), &
+            real(delta_l1, R8P), real(64._R_P * epsilon(1._R_P) / hg, R8P)
+         deallocate(ug, ug_ex, wg)
+      enddo
+      if (allocated(ug_prev)) deallocate(ug_prev)
+   enddo
+   close(ucsv)
+   endsubroutine write_advection_vv_csv
+
    subroutine rhs(kk, v, dvdt)
    !< -du/dx averaged over every cell, periodic, by kernel kk.
    integer(I4P), intent(in)  :: kk

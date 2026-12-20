@@ -15,8 +15,9 @@ docs theme swaps them.
     docs/public/verification/orders.png               observed - design order of every kernel, R8P and R16P
     docs/public/verification/adam.png                 the comparisons with ADAM by class
     docs/public/verification/advection.png            the wave packet after two periods (gideon_vv_advection)
-    docs/public/verification/amos-3d.png              3-D R8P vs R16P curl convergence and 3-D FV deconvolution (A6)
-    docs/public/verification/amos-maxwell.png         3-D Whistler Maxwell explicit vs compact curl and Becker shock (A7)
+    docs/public/verification/amos-3d.png              3-D R8P vs R16P curl convergence and 3-D FV deconvolution (AM1)
+    docs/public/verification/amos-maxwell.png         3-D Whistler Maxwell explicit vs compact curl and Becker shock (AM2)
+    docs/public/verification/vv-ledger.png            Executive V&V ledger: AMOS vs Internal orders, errors, and floors
     docs/public/regression/mutation.png               which test kills which mutant
 
 Usage: make_figures.py [--report DIR] [--theme light|dark|both] [--only NAME ...]
@@ -44,7 +45,7 @@ from matplotlib.patches import Rectangle  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gideon_palette as P  # noqa: E402
 from figure_theme import theme, themes  # noqa: E402
-from make_tables import ADAM_GROUP, FAMILY, Report, current_mutation_run, short, symbol_exact  # noqa: E402
+from make_tables import ADAM_GROUP, FAMILY, Report, current_mutation_run, short, symbol_exact, vv_ledger_entries  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PUB = ROOT / 'docs' / 'public'
@@ -546,6 +547,69 @@ def fig_amos(r: Report, ink: Ink) -> None:
         save(fig, PUB / 'verification' / 'amos-maxwell.png')
 
 
+def fig_vv_ledger(r: Report, ink: Ink) -> None:
+    """Draw the 2-panel Executive V&V Ledger figure comparing AMOS Oracles and Internal Suite."""
+    entries = [e for e in vv_ledger_entries(r) if e['id'] != 'A2']
+    if not entries:
+        return
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.8, 4.4), sharey=True, gridspec_kw={'width_ratios': [1.05, 1.15]})
+    ys = np.arange(len(entries))[::-1]
+    n_amos = sum(1 for e in entries if e['oracle'] == 'AMOS')
+
+    for idx, e in enumerate(entries):
+        y = float(ys[idx])
+        col = ink.centred if e['oracle'] == 'AMOS' else ink.upwind
+        if e['dev_med'] is not None:
+            dmed = float(e['dev_med'])
+            dmin = float(e['dev_min'])
+            dmax = float(e['dev_max'])
+            sig = float(e['sig'])
+            if dmax > dmin + 1e-6:
+                a1.plot([dmin, dmax], [y, y], '-', color=col, lw=1.0, alpha=0.55)
+            a1.errorbar(
+                [dmed], [y], xerr=[[sig], [sig]], fmt='o', ms=5, color=col,
+                elinewidth=1.3, capsize=2.5, zorder=4,
+            )
+        else:
+            a1.text(-0.125, y, 'Solution VV (GCI)', ha='center', va='center', fontsize=7, color='0.45', style='italic')
+
+        err_v = max(float(e['err']), 1e-36)
+        fl_v = max(float(e['floor']), 1e-36)
+        a2.plot([fl_v, err_v], [y, y], '-', color=col, lw=1.0, alpha=0.45, zorder=2)
+        mk = 'D' if bool(e['is_gci']) else 'o'
+        a2.plot([err_v], [y], mk, ms=5, color=col, zorder=4)
+        a2.plot([fl_v], [y], '|', ms=8, mew=1.5, color=ink.adam, zorder=3)
+
+    if 0 < n_amos < len(entries):
+        y_sep = float(ys[n_amos - 1]) - 0.5
+        a1.axhline(y_sep, color='0.55', lw=0.9, ls=':')
+        a2.axhline(y_sep, color='0.55', lw=0.9, ls=':')
+
+    a1.axvline(0.0, color='0.55', lw=0.8)
+    a1.axvline(-0.25, color=ink.adam, lw=1.0, ls='--', label='gate: design − 0.25')
+    a1.plot([], [], 'o', ms=5, color=ink.centred, label='AMOS external oracles')
+    a1.plot([], [], 'o', ms=5, color=ink.upwind, label='Internal verification suite')
+    a1.set_yticks(ys)
+    a1.set_yticklabels([str(e['short']) for e in entries], fontsize=7.8)
+    a1.set_xlim(-0.29, 0.16)
+    a1.set_xlabel(r'observed minus design order  ($\hat{p} - p \pm \sigma_{\hat{p}}$)')
+    a1.set_title('Code Verification: order accuracy & uncertainty')
+    a1.grid(axis='x', alpha=0.25)
+    a1.legend(loc='upper center', bbox_to_anchor=(0.48, -0.15), ncol=2, fontsize=7.3, frameon=False)
+
+    a2.set_xscale('log')
+    a2.plot([], [], 'o', ms=5, color=ink.centred, label=r'Code VV $E(h_{\mathrm{fine}})$')
+    a2.plot([], [], 'D', ms=5, color=ink.centred, label=r'Solution VV Roache $\mathrm{GCI}_{21}$')
+    a2.plot([], [], '|', ms=8, mew=1.5, color=ink.adam, label=r'floor $U_{\mathrm{ref}} + U_{\mathrm{ro}}$')
+    a2.set_xlim(1e-35, 1e0)
+    a2.set_xlabel(r'finest error $E(h_{\mathrm{fine}})$, $\mathrm{GCI}_{21}$, and floor budget')
+    a2.set_title('Error & uncertainty vs measurement floor')
+    a2.grid(axis='x', alpha=0.25)
+    a2.legend(loc='upper center', bbox_to_anchor=(0.50, -0.15), ncol=2, fontsize=7.3, frameon=False)
+    fig.tight_layout()
+    save(fig, PUB / 'verification' / 'vv-ledger.png')
+
+
 def save(fig, path: Path) -> None:  # noqa: ANN001
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path)
@@ -560,6 +624,7 @@ FIGURES = {
     'adam': lambda r, ink: fig_adam(r, ink),
     'advection': lambda r, ink: fig_advection(r, ink),
     'amos': lambda r, ink: fig_amos(r, ink),
+    'vv_ledger': lambda r, ink: fig_vv_ledger(r, ink),
     'performance': lambda r, ink: fig_performance(ink),
     'mutation': lambda r, ink: fig_mutation(ink),
 }

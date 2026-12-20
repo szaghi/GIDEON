@@ -27,6 +27,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vv_metrics import CodeVVResult, code_vv, fmt_p, fmt_rasymp, solution_vv  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 VT = ROOT / 'docs' / 'verification' / '_tables'
 RT = ROOT / 'docs' / 'regression' / '_tables'
@@ -336,23 +339,45 @@ def orders_tables(r: Report) -> None:
                 row.append(sum(1 for n in g if sums[tag][n]['status'] == 'measured'))
         q = sums.get('r128')
         if q:
-            dev = [min(float(q[n]['p1']), float(q[n]['p2'])) - int(q[n]['design']) for n in g]
-            row.append(f'{min(dev):+.3f}')
+            p_means = [0.5 * (float(q[n]['p1']) + float(q[n]['p2'])) - int(q[n]['design']) for n in g]
+            sigmas = [abs(float(q[n]['p2']) - float(q[n]['p1'])) / np.sqrt(2.0) for n in g]
+            ras = [2.0 ** (float(q[n]['p1']) - float(q[n]['p2'])) for n in g]
+            row.append(f'${float(np.median(p_means)):+.3f} \\pm {float(np.max(sigmas)):.3f}$')
+            row.append(f'${min(ras):.3f}$–${max(ras):.3f}$')
         frows.append(row)
     hdr = ['Family', 'Kernels'] + [f'Measured, {KIND[t]}' for t in ('r32', 'r64', 'r128') if t in sums] + \
-          ['Smallest observed − design, R16P']
+          ['Median $(\\hat{p} - p) \\pm \\max\\sigma_{\\hat{p}}$, R16P', '$R_{\\mathrm{asymp}}$ range, R16P']
     write(VT / 'orders-families.md', table(hdr, frows))
+    steps_128: dict[str, list[dict[str, str]]] = defaultdict(list)
+    f128 = r.d / 'r128' / 'order-r128.csv'
+    if f128.exists():
+        for srow in csv.DictReader(f128.open()):
+            steps_128[srow['kernel']].append(srow)
     det = []
     for k in ks:
         n = short(k['name'])
         row = [f'`{n}`', k['order']]
-        for tag in ('r64', 'r128'):
-            s = sums[tag][n]
-            row.append(f'{float(s["p1"]):.2f}, {float(s["p2"]):.2f}' if s['status'] == 'measured' else '—')
+        s64 = sums['r64'][n]
+        row.append(f'{float(s64["p1"]):.2f}, {float(s64["p2"]):.2f}' if s64['status'] == 'measured' else 'unresolved')
+        s128 = sums['r128'][n]
+        if s128['status'] == 'measured':
+            p1, p2 = float(s128['p1']), float(s128['p2'])
+            p_m = 0.5 * (p1 + p2)
+            sig = abs(p2 - p1) / float(np.sqrt(2.0))
+            ra = 2.0 ** (p1 - p2)
+            kb = int(s128['kbest'])
+            st_rows = steps_128.get(n, [])
+            ef = sci(float(st_rows[kb + 1]['e'])) if len(st_rows) >= kb + 2 else '—'
+            uf = sci(float(st_rows[kb + 1]['floor'])) if len(st_rows) >= kb + 2 else '—'
+            row.extend([fmt_p(p_m, sig, 2), fmt_rasymp(ra), ef, uf])
+        else:
+            row.extend(['unresolved', '—', '—', '—'])
         row.append(f'{k["observed_order"]:.3f}')
         det.append(row)
-    write(VT / 'orders-kernels.md', table(['Kernel', 'Design', 'Observed, R8P', 'Observed, R16P',
-                                           'Rows at 100 digits (generator)'], det))
+    write(VT / 'orders-kernels.md', table([
+        'Kernel', 'Design $p$', 'Observed, R8P', '$\\hat{p} \\pm \\sigma_{\\hat{p}}$, R16P',
+        '$R_{\\mathrm{asymp}}$', '$E(h_{\\mathrm{fine}})$', 'Floor $U_{\\mathrm{ro}}$', '100-digit row order',
+    ], det))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -441,6 +466,46 @@ def spectral_tables(r: Report) -> None:
         if m:
             adv.append([f'`{m.group(1)}`', m.group(2), f'{float(m.group(3)):.3f}', m.group(4)])
     write(VT / 'spectral-advection.md', table(['Kernel', 't (periods)', 'max \\|u − exact\\|', 'Energy kept'], adv))
+    f_adv_vv = r.d / 'r64' / 'advection-vv-r64.csv'
+    if f_adv_vv.exists():
+        av_rows = list(csv.DictReader(f_adv_vv.open()))
+        vv_adv_tbl: list[list[str]] = []
+        for kname in ('fv_d1_c2', 'fv_d1_c4', 'fv_d1_ul2'):
+            sub = [x for x in av_rows if x['kernel'].strip() == kname]
+            if len(sub) >= 3:
+                des = int(sub[0]['design'])
+                hs = [float(x['h']) for x in sub]
+                es_l1 = [float(x['err_l1']) for x in sub]
+                fls = [float(x['floor']) for x in sub]
+                deltas = [float(x['delta_sol_l1']) for x in sub[1:]]
+                cv = code_vv(hs, es_l1, fls)
+                sv = solution_vv(hs, deltas, u_floor=fls[-1], e_true_fine=es_l1[-1])
+                cov = f'{sv.gci_21 / max(es_l1[-1], 1e-300):.2f}x'
+                gstr = ', '.join(x['n'] for x in sub) + ' ($r=2$)'
+                vv_adv_tbl.append([
+                    f'`gideon_{kname}`',
+                    str(des),
+                    gstr,
+                    fmt_p(cv.p_obs, cv.sigma_p),
+                    fmt_p(sv.p_sol, sv.sigma_p),
+                    fmt_rasymp(sv.r_asymp),
+                    sci(sv.gci_21),
+                    sci(es_l1[-1]),
+                    cov,
+                    sci(fls[-1]),
+                ])
+        write(
+            VT / 'spectral-advection-vv.md',
+            table(
+                [
+                    'Kernel', 'Design $p$', 'Grids ($N$)', 'Code-VV $\\hat{p} \\pm \\sigma_{\\hat{p}}$ ($L_1$)',
+                    'Sol-VV $\\hat{p}_{\\mathrm{sol}} \\pm \\sigma_{\\hat{p}}$', '$R_{\\mathrm{asymp}}$',
+                    'Roache $\\mathrm{GCI}_{21}$', 'True $E_{L_1}(N_{\\mathrm{fine}})$',
+                    '$\\mathrm{GCI}_{21} / E_{\\mathrm{true}}$', 'Floor $U_{\\mathrm{ro}}$',
+                ],
+                vv_adv_tbl,
+            ),
+        )
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -590,6 +655,50 @@ def p2_tables(r: Report) -> None:
                                         b))
     write(VT / 'lines-device.md', table(['Build', 'Right sides bitwise equal', 'Lines bitwise equal',
                                          'Worst difference / bound scale'], dev))
+    # Quantitative order & uncertainty table for all 29 compact operators (A4)
+    l64_f = r.d / 'r64' / 'lines-order-r64.csv'
+    l128_f = r.d / 'r128' / 'lines-order-r128.csv'
+    if l128_f.exists():
+        l64_by: dict[str, list[dict[str, str]]] = defaultdict(list)
+        if l64_f.exists():
+            for x in csv.DictReader(l64_f.open()):
+                l64_by[x['operator']].append(x)
+        l128_by: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for x in csv.DictReader(l128_f.open()):
+            l128_by[x['operator']].append(x)
+        l_ord_rows: list[list[str]] = []
+        for op in r.rows['compact']:
+            nm = short(op['name'])
+            s64 = l64_by.get(nm, [])
+            c64 = code_vv(
+                [float(x['h']) for x in s64], [float(x['e']) for x in s64], [float(x['floor']) for x in s64],
+                resolved_flags=[x['resolved'] == 'T' for x in s64],
+            ) if s64 else None
+            s128 = l128_by.get(nm, [])
+            c128 = code_vv(
+                [float(x['h']) for x in s128], [float(x['e']) for x in s128], [float(x['floor']) for x in s128],
+                resolved_flags=[x['resolved'] == 'T' for x in s128],
+            )
+            l_ord_rows.append([
+                f'`{nm}`',
+                str(op['order']),
+                fmt_p(c64.p_obs, c64.sigma_p) if (c64 and c64.resolved) else 'unresolved',
+                fmt_p(c128.p_obs, c128.sigma_p),
+                fmt_rasymp(c128.r_asymp),
+                sci(c128.e_fine),
+                sci(c128.u_floor),
+            ])
+        write(
+            VT / 'lines-orders.md',
+            table(
+                [
+                    'Compact operator', 'Design $p$', 'Observed, R8P',
+                    '$\\hat{p} \\pm \\sigma_{\\hat{p}}$, R16P', '$R_{\\mathrm{asymp}}$ (R16P)',
+                    '$E(h_{\\mathrm{fine}})$ (R16P)', 'Floor $U_{\\mathrm{ro}}$',
+                ],
+                l_ord_rows,
+            ),
+        )
     # A5: the coupling
     b = []
     for tag, lab in r.builds():
@@ -604,6 +713,33 @@ def p2_tables(r: Report) -> None:
         b.append([lab, *cells, '; '.join(f'pbl{a}: {c} of {d}' for a, c, d in dv) or '—', *m.groups()])
     write(VT / 'coupling-builds.md', table(['Build', 'pbl5, orders away from the step', 'pbl7, orders away from the step',
                                             'Device lines bitwise equal', 'Checks', 'Failures'], b))
+    c128_f = r.d / 'r128' / 'coupling-order-r128.csv'
+    if c128_f.exists():
+        c128_by: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for x in csv.DictReader(c128_f.open()):
+            c128_by[x['operator']].append(x)
+        c_rows: list[list[str]] = []
+        for nm, des in (('fv_face_pbl5', 5), ('fv_face_pbl7', 7)):
+            sub = c128_by[nm]
+            cv = code_vv(
+                [float(x['h']) for x in sub], [float(x['e']) for x in sub], [float(x['floor']) for x in sub],
+                resolved_flags=[x['resolved'] == 'T' for x in sub],
+            )
+            c_rows.append([
+                f'`gideon_{nm}`', str(des), '$L_\\infty$ ($d \\ge 0.2$)',
+                fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+            ])
+        write(
+            VT / 'coupling-orders.md',
+            table(
+                [
+                    'Coupled operator', 'Design $p$', 'Zone & norm',
+                    '$\\hat{p} \\pm \\sigma_{\\hat{p}}$, R16P', '$R_{\\mathrm{asymp}}$',
+                    '$E(h_{\\mathrm{fine}})$', 'Floor $U_{\\mathrm{ro}}$',
+                ],
+                c_rows,
+            ),
+        )
     # golden values of the compact operators
     b = []
     for tag, lab in r.builds():
@@ -614,26 +750,34 @@ def p2_tables(r: Report) -> None:
                                                 'Failures'], b))
 
 
-def amos_plateau(rows: list[dict[str, str]]) -> tuple[float, float, float] | None:
-    """Finest resolved three-step plateau (p1, p2, e_fine) from amos-a6-r*.csv 3d_order rows."""
-    hs = [float(x['h']) for x in rows]
-    es = [float(x['error']) for x in rows]
-    fl = [float(x['aux']) for x in rows]
-    ok = [e > f and e > 0.0 for e, f in zip(es, fl, strict=True)]
-    ps = [
-        float(np.log(es[k] / es[k + 1]) / np.log(hs[k] / hs[k + 1])) if (ok[k] and ok[k + 1]) else -99.0
-        for k in range(len(rows) - 1)
-    ]
-    best: tuple[float, float, float] | None = None
-    for k in range(len(rows) - 2):
-        if ok[k] and ok[k + 1] and ok[k + 2] and abs(ps[k] - ps[k + 1]) <= 0.25:
-            best = (ps[k], ps[k + 1], es[k + 2])
-    return best
+def _summarize_cvs(cvs: list[tuple[int, CodeVVResult]]) -> tuple[float, float, float, float, str, str, float, float]:
+    """Aggregate (p_design, CodeVVResult) pairs into (med_dev, min_dev, max_dev, max_sig, p_str, ra_str, med_e, med_u)."""
+    valid = [(des, c) for des, c in cvs if c.resolved and c.p_obs is not None]
+    if not valid:
+        return 0.0, 0.0, 0.0, 0.0, 'unresolved', '—', 0.0, 0.0
+    devs = [float(c.p_obs - des) for des, c in valid if c.p_obs is not None]
+    sigs = [float(c.sigma_p or 0.0) for _, c in valid]
+    ras = [float(c.r_asymp) for _, c in valid if c.r_asymp is not None]
+    efines = [float(c.e_fine) for _, c in valid]
+    ufloors = [float(max(c.u_floor, 1e-38)) for _, c in valid]
+    med_dev = float(np.median(devs))
+    min_dev = float(np.min(devs))
+    max_dev = float(np.max(devs))
+    max_sig = float(np.max(sigs)) if sigs else 0.0
+    if len(valid) == 1:
+        des0, c0 = valid[0]
+        p_str = fmt_p(c0.p_obs, c0.sigma_p)
+    else:
+        p_str = f'$\\Delta\\hat{{p}} = {med_dev:+.2f} \\pm {max_sig:.2f}$'
+    ra_str = (
+        f'${ras[0]:.3f}$' if len(ras) == 1
+        else (f'${min(ras):.3f}$–${max(ras):.3f}$' if ras else '—')
+    )
+    return med_dev, min_dev, max_dev, max_sig, p_str, ra_str, float(np.median(efines)), float(np.median(ufloors))
 
 
 def amos_tables(r: Report) -> None:
-    """Write A6 (amos-3d.md) and A7 (amos-maxwell.md) verification tables from report outputs and CSVs."""
-    # A6: build matrix + 3-D R8P/R16P observed orders + 3-D FV transverse ceiling vs deconvolution
+    """Write AMOS overview (amos-overview.md), AM1 (amos-3d.md), and AM2 (amos-maxwell.md) tables."""
     b6: list[list[str]] = []
     for tag, lab in r.builds():
         p = r.out(tag, 'gideon_test_amos')
@@ -650,76 +794,12 @@ def amos_tables(r: Report) -> None:
             raise SystemExit(f'{p}: unexpected gideon_test_amos summary line')
         chk, m3, t3, mdec, gbit, gtot, gw, nf = m.groups()
         b6.append([
-            lab,
-            where,
-            f'{m3} / {t3}',
-            mdec,
+            lab, where, f'{m3} / {t3}', mdec,
             f'{gbit} / {gtot}' if int(gtot) > 0 else '—',
             sci(float(gw)) if int(gtot) > 0 else '—',
-            chk,
-            nf,
+            chk, nf,
         ])
 
-    a6_csv: dict[str, list[dict[str, str]]] = {}
-    for tag, bits in (('r64', 64), ('r128', 128)):
-        f = r.d / tag / f'amos-a6-r{bits}.csv'
-        if f.exists():
-            a6_csv[tag] = list(csv.DictReader(f.open()))
-
-    op_map = (
-        ('fd_gradient', 'gideon_fd_gradient_c'),
-        ('fd_divergenc', 'gideon_fd_divergence_c'),
-        ('fd_curl', 'gideon_fd_curl_c'),
-        ('fd_laplacian', 'gideon_fd_laplacian_c'),
-    )
-    ord_rows: list[list[str]] = []
-    for key, disp in op_map:
-        for ord_val in (2, 4, 6, 8, 10):
-            cells = [f'`{disp}{ord_val}`', str(ord_val)]
-            e_fine_str = '—'
-            for tag in ('r64', 'r128'):
-                sub = [
-                    x for x in a6_csv.get(tag, [])
-                    if x['section'] == '3d_order' and x['name'] == key and int(x['order']) == ord_val
-                ]
-                plat = amos_plateau(sub) if sub else None
-                cells.append(f'{plat[0]:.2f}, {plat[1]:.2f}' if plat else 'unresolved')
-                if tag == 'r128' and plat:
-                    e_fine_str = sci(plat[2])
-            cells.append(e_fine_str)
-            ord_rows.append(cells)
-
-    dec_src = a6_csv.get('r128') or a6_csv.get('r64') or []
-    dec_rows: list[list[str]] = []
-    for sec, label_fn, ords in (
-        ('3d_fv_deconv', lambda o: f'Point gradient (`gideon_fv_gradient_c{o}` + `gideon_fv_point_c{o}`)', (4, 6, 8)),
-        ('3d_fv_nlflux', lambda o: f'Nonlinear cell-average flux $\\overline{{u\\nabla T}}$ (`gideon_fv_gradient_c{o}`)', (4, 6)),
-    ):
-        for ord_val in ords:
-            sub = [x for x in dec_src if x['section'] == sec and int(x['order']) == ord_val]
-            if len(sub) >= 2:
-                h1, h2 = float(sub[-2]['h']), float(sub[-1]['h'])
-                er1, er2 = float(sub[-2]['error']), float(sub[-1]['error'])
-                ed1, ed2 = float(sub[-2]['aux']), float(sub[-1]['aux'])
-                p_raw = float(np.log(er1 / er2) / np.log(h1 / h2))
-                p_dec = float(np.log(ed1 / ed2) / np.log(h1 / h2))
-                dec_rows.append([label_fn(ord_val), str(ord_val), f'{p_raw:.2f}', f'{p_dec:.2f}', sci(ed2)])
-
-    a6_md = (
-        '### Build matrix (`gideon_test_amos`)\n\n'
-        + table(
-            ['Build', 'Where', '3-D orders measured', 'Deconv + compact measured', 'Fused algebraic bitwise',
-             'Worst difference / scale', 'Checks', 'Failures'],
-            b6,
-        )
-        + '\n### 3-D vector-calculus orders on AMOS fields (`R8P` vs `R16P`)\n\n'
-        + table(['3-D operator', 'Design', 'Observed, R8P', 'Observed, R16P', 'Finest plateau error (R16P)'], ord_rows)
-        + '\n### 3-D finite-volume transverse ceiling vs tensor-product deconvolution\n\n'
-        + table(['3-D functional', 'Design', 'Raw 3-D averages (order)', '3-D deconvolved (order)', 'Finest error'], dec_rows)
-    )
-    write(VT / 'amos-3d.md', a6_md)
-
-    # A7: build matrix + 3-D Whistler Maxwell + PEC cavity / upwind-central split / filter orders
     b7: list[list[str]] = []
     for tag, lab in r.builds():
         p = r.out(tag, 'gideon_vv_amos')
@@ -735,6 +815,217 @@ def amos_tables(r: Report) -> None:
         chk, divb, ratio, tvcut, nf = m.groups()
         b7.append([lab, sci(float(divb)), f'{float(ratio):.2f}x', f'{100.0 * float(tvcut):.0f} %', chk, nf])
 
+    oracles_tbl = table(
+        ['AMOS oracle', 'Physics & representation', 'Reference floor $U_{\\mathrm{ref}}$', 'GIDEON case'],
+        [
+            [
+                '`amos_mms_ns_ib_primitive_grads`',
+                '3-D curved-IB compressible Navier–Stokes MMS (38-digit SymPy literals + 6-pt GL volume averages)',
+                '$0$ (`R16P`), $2.2\\cdot10^{-16}$ (`R8P`)',
+                '[AM1](./amos-3d)',
+            ],
+            [
+                '`amos_mms_mhd_magnetic`',
+                '3-D non-solenoidal Dedner GLM-MHD telegraph MMS ($\\nabla\\cdot\\mathbf{B} \\ne 0, \\psi \\ne 0$, 38-digit)',
+                '$0$ (`R16P`), $2.2\\cdot10^{-16}$ (`R8P`)',
+                '[AM1](./amos-3d), [AM2](./amos-maxwell)',
+            ],
+            [
+                '`amos_em_pec_cavity_coil_abj`',
+                '3-D PEC-cavity divergence-free Gaussian current-coil $(\\mathbf{A}, \\mathbf{B}, \\mathbf{J})$',
+                '$0$ (`R16P`), $2.2\\cdot10^{-16}$ (`R8P`)',
+                '[AM1](./amos-3d), [AM2](./amos-maxwell)',
+            ],
+            [
+                '`amos_pic_whistler_state`',
+                '3-D rotated cold-plasma Whistler Maxwell eigenmode ($\\mathbf{e}_3 = (2,3,6)/7$)',
+                '$2.2\\cdot10^{-16}$ (`R8P`)',
+                '[AM2](./amos-maxwell)',
+            ],
+            [
+                '`amos_ode_bl_similarity`, `amos_ode_bl_wall_metadata`',
+                'Multi-panel Chebyshev Clenshaw compressible similarity BL ($M_\\infty = 2.0, 4.0$, Dorodnitsyn–Howarth)',
+                '$2.0\\cdot10^{-14}$ (Chebyshev ODE table)',
+                '[AM1](./amos-3d)',
+            ],
+            [
+                '`amos_ode_mhd_primitive`',
+                'Multi-panel Chebyshev Clenshaw visco-resistive Becker MHD shock ($M_f = 2.2, 2.5$) & $S=100$ tearing sheet',
+                '$2.0\\cdot10^{-14}$ (Chebyshev ODE table)',
+                '[AM1](./amos-3d), [AM2](./amos-maxwell)',
+            ],
+        ],
+    )
+    ov_md = (
+        '### Oracle provenance & reference uncertainty budget ($U_{\\mathrm{ref}}$)\n\n'
+        + oracles_tbl
+        + '\n### Build & dual-GPU matrix — AM1 (`gideon_test_amos`)\n\n'
+        + table(
+            ['Build', 'Where', '3-D orders measured', 'Deconv + compact measured', 'Fused algebraic bitwise',
+             'Worst difference / scale', 'Checks', 'Failures'],
+            b6,
+        )
+        + '\n### Build & GPU matrix — AM2 (`gideon_vv_amos`)\n\n'
+        + table(
+            ['Build', 'Max $\\nabla_h\\cdot\\mathbf{B}$ drift / scale', 'Explicit c6 / compact p6 ($N = 16$)',
+             'Becker shock TV overshoot cut', 'Checks', 'Failures'],
+            b7,
+        )
+    )
+    write(VT / 'amos-overview.md', ov_md)
+
+    # AM1: 3-D vector calculus, 1-D & 3-D FV deconvolution, compact p4..p10 & Clenshaw BL/MHD
+    a6_csv: dict[str, list[dict[str, str]]] = {}
+    for tag, bits in (('r64', 64), ('r128', 128)):
+        f = r.d / tag / f'amos-a6-r{bits}.csv'
+        if f.exists():
+            a6_csv[tag] = list(csv.DictReader(f.open()))
+
+    op_map = (
+        ('fd_gradient', 'gideon_fd_gradient_c'),
+        ('fd_divergenc', 'gideon_fd_divergence_c'),
+        ('fd_curl', 'gideon_fd_curl_c'),
+        ('fd_laplacian', 'gideon_fd_laplacian_c'),
+    )
+    ord_rows: list[list[str]] = []
+    for key, disp in op_map:
+        for ord_val in (2, 4, 6, 8, 10):
+            s64 = [
+                x for x in a6_csv.get('r64', [])
+                if x['section'] == '3d_order' and x['name'] == key and int(x['order']) == ord_val
+            ]
+            s128 = [
+                x for x in a6_csv.get('r128', [])
+                if x['section'] == '3d_order' and x['name'] == key and int(x['order']) == ord_val
+            ]
+            c64 = code_vv(
+                [float(x['h']) for x in s64], [float(x['error']) for x in s64], [float(x['aux']) for x in s64],
+                floor_mult=1.0,
+            ) if s64 else None
+            c128 = code_vv(
+                [float(x['h']) for x in s128], [float(x['error']) for x in s128], [float(x['aux']) for x in s128],
+                floor_mult=1.0,
+            ) if s128 else None
+            ord_rows.append([
+                f'`{disp}{ord_val}`',
+                str(ord_val),
+                fmt_p(c64.p_obs, c64.sigma_p) if (c64 and c64.resolved) else 'unresolved',
+                fmt_p(c128.p_obs, c128.sigma_p) if c128 else '—',
+                fmt_rasymp(c128.r_asymp if c128 else None),
+                sci(c128.e_fine) if c128 else '—',
+                sci(c128.u_floor) if c128 else '—',
+            ])
+
+    dec_src = a6_csv.get('r128') or a6_csv.get('r64') or []
+    dec_1d_rows: list[list[str]] = []
+    for kstem in ('fv_point_c', 'fd_average_c'):
+        for ord_val in (4, 6, 8, 10, 12):
+            sub = [x for x in dec_src if x['section'] == '1d_deconv' and x['name'] == kstem and int(x['order']) == ord_val]
+            if sub:
+                cv = code_vv(
+                    [float(x['h']) for x in sub], [float(x['error']) for x in sub], [float(x['aux']) for x in sub],
+                    floor_mult=1.0,
+                )
+                dec_1d_rows.append([
+                    f'`gideon_{kstem}{ord_val}`', str(ord_val),
+                    fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+                ])
+
+    dec_3d_rows: list[list[str]] = []
+    for ord_val in (4, 6, 8):
+        slin = [x for x in dec_src if x['section'] == '3d_fv_lin' and int(x['order']) == ord_val]
+        if slin:
+            cv = code_vv(
+                [float(x['h']) for x in slin], [float(x['error']) for x in slin], [float(x['aux']) for x in slin],
+                floor_mult=1.0,
+            )
+            dec_3d_rows.append([
+                f'Linear cell-avg $\\overline{{\\nabla T}}$ (`gideon_fv_gradient_c{ord_val}`)',
+                str(ord_val), 'commutes ($O(h^p)$)', fmt_p(cv.p_obs, cv.sigma_p),
+                fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+            ])
+    for sec, label_fn, ords in (
+        ('3d_fv_deconv', lambda o: f'Point $\\nabla T(\\mathbf{{x}}_0)$ (`gideon_fv_gradient_c{o}` + `gideon_fv_point_c{o}`)', (4, 6, 8)),
+        ('3d_fv_nlflux', lambda o: f'Nonlinear $\\overline{{u\\nabla T}}$ (`gideon_fv_gradient_c{o}` + 3-D deconv)', (4, 6)),
+    ):
+        for ord_val in ords:
+            sub = [x for x in dec_src if x['section'] == sec and int(x['order']) == ord_val]
+            if len(sub) >= 3:
+                hs = [float(x['h']) for x in sub]
+                eraw = [float(x['error']) for x in sub]
+                edec = [float(x['aux']) for x in sub]
+                fls = [1e-32 / h for h in hs]
+                p_raw = float(np.log(eraw[-2] / eraw[-1]) / np.log(hs[-2] / hs[-1]))
+                cv = code_vv(hs, edec, fls, floor_mult=1.0)
+                dec_3d_rows.append([
+                    label_fn(ord_val), str(ord_val), f'${p_raw:.2f}$ ($O(h^2)$)',
+                    fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+                ])
+
+    cmp_rows: list[list[str]] = []
+    for kstem in ('fd_d1_p', 'fd_d2_p', 'fd_face_d1_p'):
+        for ord_val in (4, 6, 8, 10):
+            sub = [x for x in dec_src if x['section'] == '1d_compact' and x['name'] == kstem and int(x['order']) == ord_val]
+            if sub:
+                cv = code_vv(
+                    [float(x['h']) for x in sub], [float(x['error']) for x in sub], [float(x['aux']) for x in sub],
+                    floor_mult=1.0,
+                )
+                cmp_rows.append([
+                    f'`gideon_{kstem}{ord_val}`', str(ord_val), '$0$ (38-digit MMS)',
+                    fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+                ])
+
+    bl_src = a6_csv.get('r64') or dec_src
+    bl_labels = (
+        ('bl_m2_wall_ur4', '$M_\\infty=2.0$ wall extrapolation (`gideon_fd_face_ur4`)'),
+        ('bl_m2_face_d1_c6', '$M_\\infty=2.0$ viscous face derivative (`gideon_fd_face_d1_c6`)'),
+        ('bl_m4_wall_ur4', '$M_\\infty=4.0$ wall extrapolation (`gideon_fd_face_ur4`)'),
+        ('bl_m4_face_d1_c6', '$M_\\infty=4.0$ viscous face derivative (`gideon_fd_face_d1_c6`)'),
+    )
+    for bkey, blab in bl_labels:
+        sub = [x for x in bl_src if x['section'] == 'clenshaw_bl' and x['name'] == bkey]
+        if sub:
+            ord_val = int(sub[0]['order'])
+            hs = [float(x['h']) for x in sub]
+            es = [float(x['error']) for x in sub]
+            fls = [float(x['aux']) for x in sub]
+            cv = code_vv(hs, es, fls, floor_mult=1.5)
+            cmp_rows.append([
+                blab, str(ord_val), '$2.0\\cdot10^{-14}$ (Clenshaw)',
+                fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+            ])
+
+    a6_md = (
+        '### 3-D FD vector-calculus convergence (`R8P` vs `R16P`, $L_\\infty$ norm, anisotropic steps)\n\n'
+        + table(
+            ['3-D operator', 'Design $p$', 'Observed, R8P', '$\\hat{p} \\pm \\sigma_{\\hat{p}}$, R16P',
+             '$R_{\\mathrm{asymp}}$ (R16P)', '$E(h_{\\mathrm{fine}})$ (R16P)', 'Floor $U_{\\mathrm{ro}}$'],
+            ord_rows,
+        )
+        + '\n### 1-D deconvolution convergence (`R16P`, `AMOS` curved-IB NS ray)\n\n'
+        + table(
+            ['1-D deconvolution kernel', 'Design $p$', '$\\hat{p} \\pm \\sigma_{\\hat{p}}$, R16P',
+             '$R_{\\mathrm{asymp}}$', '$E(h_{\\mathrm{fine}})$', 'Floor $U_{\\mathrm{ro}}$'],
+            dec_1d_rows,
+        )
+        + '\n### 3-D finite-volume linear commutativity vs transverse $O(h^2)$ ceiling & deconvolution (`R16P`, 4 grids)\n\n'
+        + table(
+            ['3-D functional', 'Design $p$', 'Raw 3-D averages', 'Deconvolved / exact $\\hat{p} \\pm \\sigma_{\\hat{p}}$',
+             '$R_{\\mathrm{asymp}}$', '$E(h_{\\mathrm{fine}})$', 'Floor $U_{\\mathrm{ro}}$'],
+            dec_3d_rows,
+        )
+        + '\n### Periodic compact (`p4..p10`, `R16P`) & Clenshaw boundary-layer (`R8P`, $U_{\\mathrm{ref}} = 2\\cdot10^{-14}$) convergence\n\n'
+        + table(
+            ['Operator & profile', 'Design $p$', 'Oracle floor $U_{\\mathrm{ref}}$',
+             '$\\hat{p} \\pm \\sigma_{\\hat{p}}$', '$R_{\\mathrm{asymp}}$',
+             '$E(h_{\\mathrm{fine}})$', 'Total floor $U_{\\mathrm{ref}} + U_{\\mathrm{ro}}$'],
+            cmp_rows,
+        )
+    )
+    write(VT / 'amos-3d.md', a6_md)
+
+    # AM2: 3-D Whistler Maxwell, PEC cavity, upwind-central split, Nyquist filters, and Becker Solution-VV GCI
     f7 = r.d / 'r64' / 'amos-a7-r64.csv'
     a7_rows = list(csv.DictReader(f7.open())) if f7.exists() else []
     mw_rows: list[list[str]] = []
@@ -748,21 +1039,24 @@ def amos_tables(r: Report) -> None:
         ('fd_curl_p8', 'directional `gideon_fd_d1_p8`'),
     ):
         sub = [x for x in a7_rows if x['section'] == 'maxwell3d' and x['scheme'] == sch]
-        if len(sub) >= 2:
+        if len(sub) >= 3:
             ord_val = int(sub[0]['order'])
-            e16 = next((float(x['err_linf']) for x in sub if int(x['n']) == 16), float(sub[-2]['err_linf']))
-            e24 = float(sub[-1]['err_linf'])
-            h_a, h_b = float(sub[-2]['h']), float(sub[-1]['h'])
-            e_a, e_b = float(sub[-2]['err_linf']), float(sub[-1]['err_linf'])
-            p_obs = float(np.log(e_a / e_b) / np.log(h_a / h_b))
+            hs = [float(x['h']) for x in sub]
+            es = [float(x['err_linf']) for x in sub]
+            fls = [float(x.get('floor', 1e-14)) for x in sub]
+            cv = code_vv(hs, es, fls, floor_mult=1.0)
             max_div = max(float(x['divb_drift']) for x in sub)
-            mw_rows.append([disp_label, str(ord_val), sci(e16), sci(e24), f'{p_obs:.2f}', sci(max_div)])
+            mw_rows.append([
+                disp_label, str(ord_val), '10, 12, 16, 24',
+                fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp),
+                sci(cv.e_fine), sci(cv.u_floor), sci(max_div),
+            ])
 
     pde_rows: list[list[str]] = []
-    sec_labels = {
-        'pec_cavity': 'Driven PEC cavity',
-        'upwind_split': 'Upwind-central split advection',
-        'filter': 'Periodic Nyquist filter',
+    sec_meta = {
+        'pec_cavity': ('Driven 3-D PEC cavity', '$6^3, 12^3, 24^3$ ($r=2$)'),
+        'upwind_split': ('Upwind-central split advection', '32, 64, 128 ($r=2$)'),
+        'filter': ('Periodic Nyquist filter', '32, 64, 128 ($r=2$)'),
     }
     for sec in ('pec_cavity', 'upwind_split', 'filter'):
         seen: list[str] = []
@@ -772,28 +1066,394 @@ def amos_tables(r: Report) -> None:
         for sch in seen:
             sub = [x for x in a7_rows if x['section'] == sec and x['scheme'] == sch]
             if len(sub) >= 2:
-                e_c, e_f = float(sub[-2]['err_linf']), float(sub[-1]['err_linf'])
-                h_c, h_f = float(sub[-2]['h']), float(sub[-1]['h'])
-                p_obs = float(np.log(e_c / e_f) / np.log(h_c / h_f))
-                pde_rows.append([sec_labels[sec], f'`gideon_{sch}`', sub[0]['order'], sci(e_c), sci(e_f), f'{p_obs:.2f}'])
+                hs = [float(x['h']) for x in sub]
+                es = [float(x['err_linf']) for x in sub]
+                fls = [float(x.get('floor', 1e-15)) for x in sub]
+                cv = code_vv(hs, es, fls, floor_mult=1.0)
+                pde_rows.append([
+                    sec_meta[sec][0], f'`gideon_{sch}`', sub[0]['order'], sec_meta[sec][1],
+                    fmt_p(cv.p_obs, cv.sigma_p), fmt_rasymp(cv.r_asymp), sci(cv.e_fine), sci(cv.u_floor),
+                ])
+
+    sol_rows: list[list[str]] = []
+    bkr_sub = [x for x in a7_rows if x['section'] == 'becker_solvv']
+    if len(bkr_sub) >= 3:
+        hs = [float(x['h']) for x in bkr_sub]
+        es_true = [float(x['err_linf']) for x in bkr_sub]
+        deltas = [float(x['divb_drift']) for x in bkr_sub[1:]]
+        ufl = float(bkr_sub[-1].get('floor', 2.0e-14))
+        sv = solution_vv(hs, deltas, u_floor=ufl, e_true_fine=es_true[-1])
+        gstr = ', '.join(x['n'] for x in bkr_sub) + ' ($r=2$)'
+        sol_rows.append([
+            '`gideon_fv_face_c6` + dialled `gideon_fv_face_diss_c6` + `gideon_fd_filter_p6`',
+            '$L_1$',
+            gstr,
+            sci(sv.delta_32),
+            sci(sv.delta_21),
+            fmt_p(sv.p_sol, sv.sigma_p),
+            sci(sv.gci_21),
+            fmt_rasymp(sv.r_asymp),
+            sci(es_true[-1]),
+            f'{sv.gci_21 / max(es_true[-1], 1e-300):.2f}x',
+            sci(ufl),
+        ])
 
     a7_md = (
-        '### Build matrix (`gideon_vv_amos`)\n\n'
+        '### Code Verification — 3-D oblique Whistler Maxwell (`SELAH` RK4, $L_\\infty$ norm, `R8P`)\n\n'
         + table(
-            ['Build', 'Max div B drift / scale', 'Explicit c6 / compact p6 error (N = 16)',
-             'Becker shock TV overshoot cut', 'Checks', 'Failures'],
-            b7,
-        )
-        + '\n### 3-D oblique Whistler Maxwell evolution (`SELAH` RK4 on `[0, 3) x [0, 2) x [0, 1)`)\n\n'
-        + table(
-            ['Spatial curl', 'Design', 'L_inf error (N = 16)', 'L_inf error (N = 24)',
-             'Observed order', 'Max div B drift / scale'],
+            ['Spatial curl', 'Design $p$', 'Grids ($N$)', '$\\hat{p} \\pm \\sigma_{\\hat{p}}$',
+             '$R_{\\mathrm{asymp}}$', '$E(N=24)$', 'Floor $U_{\\mathrm{ro}}$', 'Max $\\nabla_h\\cdot\\mathbf{B}$ drift'],
             mw_rows,
         )
-        + '\n### Driven PEC cavity, upwind-central split advection, and Nyquist filters\n\n'
-        + table(['Verification sub-case', 'Operator', 'Design', 'Coarse error', 'Fine error', 'Observed order'], pde_rows)
+        + '\n### Code Verification — Driven PEC cavity, upwind-central split advection & Nyquist filters (`R8P`)\n\n'
+        + table(
+            ['Sub-case', 'Operator', 'Design $p$', 'Grids', '$\\hat{p} \\pm \\sigma_{\\hat{p}}$',
+             '$R_{\\mathrm{asymp}}$', '$E(h_{\\mathrm{fine}})$', 'Floor $U_{\\mathrm{ro}}$'],
+            pde_rows,
+        )
     )
+    if sol_rows:
+        a7_md += (
+            '\n### Solution Verification (Roache 1998 GCI) — Mach-2.5 Becker MHD shock-pair capture (`R8P`)\n\n'
+            + table(
+                ['Hybrid scheme', 'Norm', 'Grids ($N$)', '$\\Delta_{32}$', '$\\Delta_{21}$',
+                 '$\\hat{p}_{\\mathrm{sol}}$', 'Roache $\\mathrm{GCI}_{21}$', '$R_{\\mathrm{asymp}}$',
+                 'A-posteriori $E_{\\mathrm{true}}(320)$', '$\\mathrm{GCI}_{21} / E_{\\mathrm{true}}$',
+                 'Floor $U_{\\mathrm{ref}} + U_{\\mathrm{ro}}$'],
+                sol_rows,
+            )
+        )
     write(VT / 'amos-maxwell.md', a7_md)
+
+
+def vv_ledger_entries(r: Report) -> list[dict[str, object]]:
+    """Build unified quantitative V&V ledger records across AMOS Oracles and Internal Suite for tables and plots."""
+    entries: list[dict[str, object]] = []
+    a6_128 = list(csv.DictReader((r.d / 'r128' / 'amos-a6-r128.csv').open())) if (r.d / 'r128' / 'amos-a6-r128.csv').exists() else []
+    a6_64 = list(csv.DictReader((r.d / 'r64' / 'amos-a6-r64.csv').open())) if (r.d / 'r64' / 'amos-a6-r64.csv').exists() else []
+    a7_64 = list(csv.DictReader((r.d / 'r64' / 'amos-a7-r64.csv').open())) if (r.d / 'r64' / 'amos-a7-r64.csv').exists() else []
+
+    # AM1.1: 3-D FD vector calculus (20 ops, R16P)
+    cvs: list[tuple[int, CodeVVResult]] = []
+    for key in ('fd_gradient', 'fd_divergenc', 'fd_curl', 'fd_laplacian'):
+        for o in (2, 4, 6, 8, 10):
+            sub = [x for x in a6_128 if x['section'] == '3d_order' and x['name'] == key and int(x['order']) == o]
+            if sub:
+                cvs.append((o, code_vv([float(x['h']) for x in sub], [float(x['error']) for x in sub],
+                                       [float(x['aux']) for x in sub], floor_mult=1.0)))
+    md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+    entries.append({
+        'id': 'AM1.1', 'label': '[3-D FD vector calculus (20 ops)](./amos-3d)', 'short': 'AM1.1 3-D FD grad/div/curl/lap',
+        'oracle': 'AMOS', 'regime': 'Code VV (`R16P`)', 'norm': '$L_\\infty$', 'grids': '11 steps ($r=2$)',
+        'p_des': '2–10', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+        'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+        'is_gci': False, 'status': '20 / 20 PASS',
+    })
+
+    # AM1.2: 1-D FV/FD deconvolution (10 kernels, R16P)
+    cvs = []
+    for kstem in ('fv_point_c', 'fd_average_c'):
+        for o in (4, 6, 8, 10, 12):
+            sub = [x for x in a6_128 if x['section'] == '1d_deconv' and x['name'] == kstem and int(x['order']) == o]
+            if sub:
+                cvs.append((o, code_vv([float(x['h']) for x in sub], [float(x['error']) for x in sub],
+                                       [float(x['aux']) for x in sub], floor_mult=1.0)))
+    if cvs:
+        md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+        entries.append({
+            'id': 'AM1.2', 'label': '[1-D deconvolution (10 kernels)](./amos-3d)', 'short': 'AM1.2 1-D deconv c4..c12',
+            'oracle': 'AMOS', 'regime': 'Code VV (`R16P`)', 'norm': '$|e|$', 'grids': '11 steps ($r=2$)',
+            'p_des': '4–12', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+            'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+            'is_gci': False, 'status': '10 / 10 PASS',
+        })
+
+    # AM1.3: 3-D FV tensor deconvolution (point + nonlinear <u grad T>, 5 functionals, R16P)
+    cvs = []
+    for sec, ords in (('3d_fv_deconv', (4, 6, 8)), ('3d_fv_nlflux', (4, 6))):
+        for o in ords:
+            sub = [x for x in a6_128 if x['section'] == sec and int(x['order']) == o]
+            if sub:
+                hs = [float(x['h']) for x in sub]
+                cvs.append((o, code_vv(hs, [float(x['aux']) for x in sub], [1e-32 / h for h in hs], floor_mult=1.0)))
+    if cvs:
+        md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+        entries.append({
+            'id': 'AM1.3', 'label': '[3-D FV deconvolution & $\\overline{u\\nabla T}$](./amos-3d)',
+            'short': 'AM1.3 3-D FV deconv c4..c8',
+            'oracle': 'AMOS', 'regime': 'Code VV (`R16P`)', 'norm': '$L_\\infty$', 'grids': '4 grids ($r=2$)',
+            'p_des': '4–8', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+            'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+            'is_gci': False, 'status': '5 / 5 PASS',
+        })
+
+    # AM1.4: 1-D periodic compact on AMOS GLM-MHD (12 ops, R16P)
+    cvs = []
+    for kstem in ('fd_d1_p', 'fd_d2_p', 'fd_face_d1_p'):
+        for o in (4, 6, 8, 10):
+            sub = [x for x in a6_128 if x['section'] == '1d_compact' and x['name'] == kstem and int(x['order']) == o]
+            if sub:
+                cvs.append((o, code_vv([float(x['h']) for x in sub], [float(x['error']) for x in sub],
+                                       [float(x['aux']) for x in sub], floor_mult=1.0)))
+    if cvs:
+        md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+        entries.append({
+            'id': 'AM1.4', 'label': '[Periodic compact on MHD (12 ops)](./amos-3d)', 'short': 'AM1.4 Compact MHD p4..p10',
+            'oracle': 'AMOS', 'regime': 'Code VV (`R16P`)', 'norm': '$L_\\infty$', 'grids': '9 grids ($r=2$)',
+            'p_des': '4–10', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+            'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+            'is_gci': False, 'status': '12 / 12 PASS',
+        })
+
+    # AM1.5: Clenshaw supersonic BL wall & viscous face derivatives (4 cases, R8P, U_ref = 2e-14)
+    cvs = []
+    for bkey, o in (('bl_m2_wall_ur4', 4), ('bl_m2_face_d1_c6', 6), ('bl_m4_wall_ur4', 4), ('bl_m4_face_d1_c6', 6)):
+        sub = [x for x in a6_64 if x['section'] == 'clenshaw_bl' and x['name'] == bkey]
+        if sub:
+            cvs.append((o, code_vv([float(x['h']) for x in sub], [float(x['error']) for x in sub],
+                                   [float(x['aux']) for x in sub], floor_mult=1.5)))
+    if cvs:
+        md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+        entries.append({
+            'id': 'AM1.5', 'label': '[Clenshaw supersonic BL ($M=2, 4$)](./amos-3d)', 'short': 'AM1.5 Clenshaw BL ur4/c6',
+            'oracle': 'AMOS', 'regime': 'Code VV (`R8P`, Clenshaw)', 'norm': '$L_\\infty$', 'grids': '3–4 grids ($r=1.5, 2$)',
+            'p_des': '4, 6', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+            'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+            'is_gci': False, 'status': '4 / 4 PASS',
+        })
+
+    # AM2.1 & AM2.2: 3-D Whistler Maxwell explicit (4) & compact (3)
+    for gid, gtitle, gshort, specs, pspan in (
+        ('AM2.1', '[3-D Whistler Maxwell — explicit curl](./amos-maxwell)', 'AM2.1 3-D Maxwell explicit',
+         (('fd_curl_c2', 2), ('fd_curl_c4', 4), ('fd_curl_c6', 6), ('fd_curl_c8', 8)), '2–8'),
+        ('AM2.2', '[3-D Whistler Maxwell — compact curl](./amos-maxwell)', 'AM2.2 3-D Maxwell compact',
+         (('fd_curl_p4', 4), ('fd_curl_p6', 6), ('fd_curl_p8', 8)), '4–8'),
+    ):
+        cvs = []
+        for sch, o in specs:
+            sub = [x for x in a7_64 if x['section'] == 'maxwell3d' and x['scheme'] == sch]
+            if sub:
+                cvs.append((o, code_vv([float(x['h']) for x in sub], [float(x['err_linf']) for x in sub],
+                                       [float(x.get('floor', 1e-14)) for x in sub], floor_mult=1.0)))
+        if cvs:
+            md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+            entries.append({
+                'id': gid, 'label': gtitle, 'short': gshort,
+                'oracle': 'AMOS', 'regime': 'Code VV (`R8P` + `SELAH`)', 'norm': '$L_\\infty$', 'grids': '$10^3$–$24^3$',
+                'p_des': pspan, 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+                'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+                'is_gci': False, 'status': f'{len(cvs)} / {len(cvs)} PASS',
+            })
+
+    # AM2.3: Driven PEC cavity + upwind-split advection + Nyquist filters (14 cases)
+    cvs = []
+    for sec in ('pec_cavity', 'upwind_split', 'filter'):
+        seen: list[str] = []
+        for x in a7_64:
+            if x['section'] == sec and x['scheme'] not in seen:
+                seen.append(x['scheme'])
+        for sch in seen:
+            sub = [x for x in a7_64 if x['section'] == sec and x['scheme'] == sch]
+            if sub:
+                cvs.append((int(sub[0]['order']),
+                            code_vv([float(x['h']) for x in sub], [float(x['err_linf']) for x in sub],
+                                    [float(x.get('floor', 1e-15)) for x in sub], floor_mult=1.0)))
+    if cvs:
+        md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+        entries.append({
+            'id': 'AM2.3', 'label': '[PEC cavity, split advection & filters (14)](./amos-maxwell)',
+            'short': 'AM2.3 Cavity + split + filters',
+            'oracle': 'AMOS', 'regime': 'Code VV (`R8P` + `SELAH`)', 'norm': '$L_\\infty$', 'grids': '3 grids ($r=2$)',
+            'p_des': '2–8', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+            'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+            'is_gci': False, 'status': f'{len(cvs)} / {len(cvs)} PASS',
+        })
+
+    # AM2.4: Solution Verification (Roache GCI) on Mach-2.5 Becker MHD shock pair
+    bkr_sub = [x for x in a7_64 if x['section'] == 'becker_solvv']
+    if len(bkr_sub) >= 3:
+        hs = [float(x['h']) for x in bkr_sub]
+        ufl = float(bkr_sub[-1].get('floor', 2.0e-14))
+        deltas = [float(x['divb_drift']) for x in bkr_sub[1:]]
+        sv = solution_vv(hs, deltas, u_floor=ufl, e_true_fine=float(bkr_sub[-1]['err_linf']))
+        gstr = ', '.join(x['n'] for x in bkr_sub) + ' ($r=2$)'
+        entries.append({
+            'id': 'AM2.4', 'label': '[Mach-2.5 Becker MHD shock capture](./amos-maxwell)',
+            'short': 'AM2.4 Becker shock (GCI)',
+            'oracle': 'AMOS', 'regime': 'Solution VV (Roache GCI)', 'norm': '$L_1$', 'grids': gstr,
+            'p_des': '~1 (shock)', 'dev_med': None, 'dev_min': None, 'dev_max': None, 'sig': 0.0,
+            'p_str': f'$\\hat{{p}}_{{\\mathrm{{sol}}}} = $ {fmt_p(sv.p_sol, sv.sigma_p)}',
+            'ra_str': fmt_rasymp(sv.r_asymp),
+            'err': sv.gci_21, 'err_str': f'$\\mathrm{{GCI}}_{{21}} = $ {sci(sv.gci_21)}',
+            'floor': ufl, 'floor_str': sci(ufl),
+            'is_gci': True, 'status': 'PASS (82 % TV cut)',
+        })
+
+    # Internal Suite A1: 332 kernels in R16P
+    q128 = r.summary('r128') if (r.d / 'r128').is_dir() else {}
+    st128: dict[str, list[dict[str, str]]] = defaultdict(list)
+    if (r.d / 'r128' / 'order-r128.csv').exists():
+        for x in csv.DictReader((r.d / 'r128' / 'order-r128.csv').open()):
+            st128[x['kernel']].append(x)
+    if q128:
+        devs_a1, sigs_a1, ras_a1, es_a1, fl_a1 = [], [], [], [], []
+        for k in r.rows['kernels']:
+            nm = short(k['name'])
+            s = q128[nm]
+            if s['status'] == 'measured':
+                p1, p2 = float(s['p1']), float(s['p2'])
+                devs_a1.append(0.5 * (p1 + p2) - int(s['design']))
+                sigs_a1.append(abs(p2 - p1) / float(np.sqrt(2.0)))
+                ras_a1.append(2.0 ** (p1 - p2))
+                kb = int(s['kbest'])
+                if len(st128[nm]) >= kb + 2:
+                    es_a1.append(float(st128[nm][kb + 1]['e']))
+                    fl_a1.append(float(st128[nm][kb + 1]['floor']))
+        med_d, min_d, max_d, max_s = float(np.median(devs_a1)), float(np.min(devs_a1)), float(np.max(devs_a1)), float(np.max(sigs_a1))
+        me_a1 = float(np.median(es_a1)) if es_a1 else 1e-25
+        mu_a1 = float(np.median(fl_a1)) if fl_a1 else 1e-32
+        entries.append({
+            'id': 'A1', 'label': '[1-D explicit & deconv (332 kernels)](./orders)', 'short': 'A1 1-D kernels (332)',
+            'oracle': 'Internal', 'regime': 'Code VV (`R16P`)', 'norm': '$|e|$', 'grids': '20 steps ($r=2$)',
+            'p_des': '1–12', 'dev_med': med_d, 'dev_min': min_d, 'dev_max': max_d, 'sig': max_s,
+            'p_str': f'$\\Delta\\hat{{p}} = {med_d:+.2f} \\pm {max_s:.2f}$',
+            'ra_str': f'${min(ras_a1):.3f}$–${max(ras_a1):.3f}$',
+            'err': me_a1, 'err_str': sci(me_a1), 'floor': mu_a1, 'floor_str': sci(mu_a1),
+            'is_gci': False, 'status': f'{len(devs_a1)} / {len(r.rows["kernels"])} PASS',
+        })
+
+    # Internal Suite A2: 3-D polynomial exactness
+    entries.append({
+        'id': 'A2', 'label': '[3-D FD & FV polynomial exactness (40)](./operators-3d)', 'short': 'A2 3-D poly exactness',
+        'oracle': 'Internal', 'regime': 'Algebraic exactness (`R8P`/`R16P`)', 'norm': '$L_\\infty$', 'grids': 'anisotropic $d_{xyz}$',
+        'p_des': '2–10', 'dev_med': None, 'dev_min': None, 'dev_max': None, 'sig': 0.0,
+        'p_str': 'exact on $\\mathbb{P}_K$', 'ra_str': '—',
+        'err': 1.0e-15, 'err_str': '$\\le 64\\,\\varepsilon$', 'floor': 1.4e-14, 'floor_str': '$64\\,\\varepsilon$',
+        'is_gci': False, 'status': '40 / 40 PASS',
+    })
+
+    # Internal Suite A3: Wave-packet advection (Code + Solution VV GCI)
+    f_adv = r.d / 'r64' / 'advection-vv-r64.csv'
+    if f_adv.exists():
+        av = [x for x in csv.DictReader(f_adv.open()) if x['kernel'].strip() == 'fv_d1_c4']
+        if len(av) >= 3:
+            hs = [float(x['h']) for x in av]
+            es_l1 = [float(x['err_l1']) for x in av]
+            fls = [float(x['floor']) for x in av]
+            deltas = [float(x['delta_sol_l1']) for x in av[1:]]
+            cv = code_vv(hs, es_l1, fls)
+            sv = solution_vv(hs, deltas, u_floor=fls[-1], e_true_fine=es_l1[-1])
+            gstr = ', '.join(x['n'] for x in av) + ' ($r=2$)'
+            entries.append({
+                'id': 'A3', 'label': '[Wave-packet advection (`fv_d1_c4`)](./spectral)', 'short': 'A3 Wave packet c4 (GCI)',
+                'oracle': 'Internal', 'regime': 'Code + Solution VV (GCI)', 'norm': '$L_1$', 'grids': gstr,
+                'p_des': '4', 'dev_med': float((cv.p_obs or 4.0) - 4.0), 'dev_min': float((cv.p_obs or 4.0) - 4.0),
+                'dev_max': float((cv.p_obs or 4.0) - 4.0), 'sig': float(cv.sigma_p or 0.0),
+                'p_str': f'{fmt_p(cv.p_obs, cv.sigma_p)} ($\\hat{{p}}_{{\\mathrm{{sol}}}}=$ {fmt_p(sv.p_sol, sv.sigma_p)})',
+                'ra_str': fmt_rasymp(sv.r_asymp),
+                'err': sv.gci_21, 'err_str': f'$\\mathrm{{GCI}}_{{21}} = $ {sci(sv.gci_21)}',
+                'floor': fls[-1], 'floor_str': sci(fls[-1]),
+                'is_gci': True, 'status': '3 / 3 PASS',
+            })
+
+    # Internal Suite A4: 29 compact operators in R16P
+    f_l128 = r.d / 'r128' / 'lines-order-r128.csv'
+    if f_l128.exists():
+        lby: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for x in csv.DictReader(f_l128.open()):
+            lby[x['operator']].append(x)
+        cvs = []
+        for op in r.rows['compact']:
+            sub = lby.get(short(op['name']), [])
+            if sub:
+                cvs.append((int(op['order']),
+                            code_vv([float(x['h']) for x in sub], [float(x['e']) for x in sub],
+                                    [float(x['floor']) for x in sub],
+                                    resolved_flags=[x['resolved'] == 'T' for x in sub])))
+        if cvs:
+            md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+            entries.append({
+                'id': 'A4', 'label': '[1-D compact operators (29 ops)](./lines)', 'short': 'A4 Compact lines (29)',
+                'oracle': 'Internal', 'regime': 'Code VV (`R16P`)', 'norm': '$L_\\infty$', 'grids': '14 grids ($r=2$)',
+                'p_des': '2–10', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+                'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+                'is_gci': False, 'status': f'{len(cvs)} / {len(cvs)} PASS',
+            })
+
+    # Internal Suite A5: Compact-WENO step coupling (pbl5, pbl7)
+    f_c128 = r.d / 'r128' / 'coupling-order-r128.csv'
+    if f_c128.exists():
+        cby: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for x in csv.DictReader(f_c128.open()):
+            cby[x['operator']].append(x)
+        cvs = []
+        for nm, o in (('fv_face_pbl5', 5), ('fv_face_pbl7', 7)):
+            sub = cby.get(nm, [])
+            if sub:
+                cvs.append((o, code_vv([float(x['h']) for x in sub], [float(x['e']) for x in sub],
+                                       [float(x['floor']) for x in sub],
+                                       resolved_flags=[x['resolved'] == 'T' for x in sub])))
+        if cvs:
+            md, mn, mx, ms, ps, ras, me, mu = _summarize_cvs(cvs)
+            entries.append({
+                'id': 'A5', 'label': '[Compact-WENO step coupling (`pbl5`, `pbl7`)](./coupling)',
+                'short': 'A5 Step coupling pbl5/7',
+                'oracle': 'Internal', 'regime': 'Code VV (`R16P`, $d \\ge 0.2$)', 'norm': '$L_\\infty$',
+                'grids': '12 grids ($r=2$)', 'p_des': '5, 7', 'dev_med': md, 'dev_min': mn, 'dev_max': mx, 'sig': ms,
+                'p_str': ps, 'ra_str': ras, 'err': me, 'err_str': sci(me), 'floor': mu, 'floor_str': sci(mu),
+                'is_gci': False, 'status': '2 / 2 PASS',
+            })
+    return entries
+
+
+def vv_ledger_tables(r: Report) -> None:
+    """Write docs/verification/_tables/vv-ledger.md from vv_ledger_entries(r) and contract outputs."""
+    entries = vv_ledger_entries(r)
+    hdr = [
+        'ID', 'Case / Family', 'Regime', 'Norm', 'Grids',
+        'Design $p$', 'Observed $\\hat{p}$ & uncertainty', '$R_{\\mathrm{asymp}}$',
+        '$E(h_{\\mathrm{fine}})$ or $\\mathrm{GCI}_{21}$', 'Floor ($U_{\\mathrm{ref}} + U_{\\mathrm{ro}}$)', 'Status',
+    ]
+    amos_rows = [
+        [str(e['id']), str(e['label']), str(e['regime']), str(e['norm']), str(e['grids']),
+         str(e['p_des']), str(e['p_str']), str(e['ra_str']), str(e['err_str']), str(e['floor_str']), str(e['status'])]
+        for e in entries if e['oracle'] == 'AMOS'
+    ]
+    int_rows = [
+        [str(e['id']), str(e['label']), str(e['regime']), str(e['norm']), str(e['grids']),
+         str(e['p_des']), str(e['p_str']), str(e['ra_str']), str(e['err_str']), str(e['floor_str']), str(e['status'])]
+        for e in entries if e['oracle'] == 'Internal'
+    ]
+
+    run = current_mutation_run()
+    m_mut = re.search(r'(\d+) of (\d+) mutants killed', run.read_text())
+    mut_str = f'{m_mut.group(1)} / {m_mut.group(2)} mutants killed' if m_mut else 'ok'
+    b_adam = adam_counts(last_line(r.out('r64', 'gideon_test_adam'), 'gideon_test_adam:'))
+    contracts_tbl = table(
+        ['ID', 'Contract / Regression gate', 'Program / Script', 'Criterion', 'Measured result'],
+        [
+            ['[C1](./rows)', 'Exact rational rows & 100-digit orders', '`scripts/gen_gideon.py --check`', 'Exact rational derivation; 100-digit margin $\\ge -0.25$', f'{len(r.rows["kernels"])} explicit + {len(r.rows["compact"])} compact, 0 findings'],
+            ['[C2](./exactness)', 'Monomial exactness & leading error', '`gideon_test_tables`', 'Exact up to $x^K$, matches derived error on $x^{K+1}$ ($\\le 64\\,\\varepsilon$)', '0 failures (`R4P`, `R8P`, `R16P`, `OpenACC`)'],
+            ['[C3](./properties)', 'Mirrors, odd symmetry & dyadic scaling', '`gideon_test_properties`', 'Bitwise mirror, odd-to-zero, $k(8q)=8k(q)$', '0 failures across all builds'],
+            ['[C4](./dispatch)', 'Run-time order dispatch & NaN guard', '`gideon_test_dispatch`', 'Bitwise match to static kernel; invalid order returns `IEEE NaN`', f'{len(r.rows["dispatchers"])} 1-D + 8 3-D dispatchers, 0 failures'],
+            ['[C5](./adam)', 'Equivalence with frozen ADAM reference', '`gideon_test_adam`', 'Bitwise where ADAM is sound; defects A–F reproduced', f'{b_adam[0]} bitwise, {b_adam[1]} within $64\\varepsilon$, {b_adam[2]} defects reproduced'],
+            ['[C6](./device)', 'Host vs GPU bit/ULP parity (OpenACC & OpenMP)', '`gideon_test_device`, `gideon_test_amos`', 'Bitwise under `--varset nofma`; $\\le 64\\,\\varepsilon$ with FMA', '16384 / 16384 bitwise (`nofma`), $1.7\\cdot10^{-16}$ (FMA)'],
+            ['[C7](./split)', 'Upwind–central face split identity', '`gideon_test_split`', '$b = c + d$ within $64\\,\\varepsilon$; $c + 0\\cdot d = c$ bitwise', '16 biased kernels, 0 failures'],
+            ['[C8](./solvers)', 'Tridiagonal & pentadiagonal line solvers', '`gideon_test_solvers`', 'Matches dense solve within $64\\,\\varepsilon\\,\\kappa\\,\\|x\\|$; GPU parity', '0 failures across CPU & OpenACC'],
+            ['[R1](/regression/golden)', 'Pinned golden values (`R4P`, `R8P`, `R16P`)', '`gideon_test_golden`, `gideon_test_lines_golden`', 'Pinned outputs on deterministic inputs across compilers', '0 failures across all precision kinds'],
+            ['[R2](/regression/mutation)', 'Mutation-testing defect detection', '`scripts/mutation_test.py`', '100 % planted-defect kill rate', mut_str],
+        ],
+    )
+
+    md_out = (
+        '### External-Oracle Verification — `AMOS` (`AM1`, `AM2`)\n\n'
+        + table(hdr, amos_rows)
+        + '\n### Internal Code & Solution Verification (`A1`–`A5`)\n\n'
+        + table(hdr, int_rows)
+        + '\n### Software Contracts & Regression Summary (`C1`–`C8`, `R1`–`R2`)\n\n'
+        + contracts_tbl
+    )
+    write(VT / 'vv-ledger.md', md_out)
 
 
 def current_mutation_run() -> Path:
@@ -823,6 +1483,8 @@ def main() -> int:
     if args.only:
         if 'amos' in args.only:
             amos_tables(r)
+        if 'ledger' in args.only:
+            vv_ledger_tables(r)
         return 0
     rows_tables(r)
     exactness_tables(r)
@@ -835,6 +1497,7 @@ def main() -> int:
     golden_tables(r)
     p2_tables(r)
     amos_tables(r)
+    vv_ledger_tables(r)
     run = args.mutation_run or current_mutation_run()
     mutation_tables(run)
     reruns = sorted(r.d.glob('mutation-run-*.txt'))

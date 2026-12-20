@@ -41,6 +41,13 @@ The compiled operators:
 
 <!--@include: ./_tables/lines-builds.md-->
 
+<details>
+<summary>Every compact operator: multi-grid observed order, uncertainty, asymptotic ratio, finest error, and round-off floor (R8P & R16P)</summary>
+
+<!--@include: ./_tables/lines-orders.md-->
+
+</details>
+
 On the GPU:
 
 <!--@include: ./_tables/lines-device.md-->

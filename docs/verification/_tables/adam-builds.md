@@ -2,5 +2,5 @@
 
 | Build | Bitwise | Within tolerance | Defects reproduced | ADAM zero rows | Failures |
 |---|---|---|---|---|---|
-| gfortran, R8P | 279 | 20 | 8 | 43 | 0 |
-| nvfortran -acc, R8P | 279 | 20 | 8 | 43 | 0 |
+| gfortran, R8P | 329 | 20 | 8 | 43 | 0 |
+| nvfortran -acc, R8P | 329 | 20 | 8 | 43 | 0 |

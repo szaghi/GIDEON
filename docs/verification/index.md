@@ -1,162 +1,158 @@
-# Verification
+# V&V Executive Ledger
 
-Every capability of GIDEON is backed by a verification case: a Fortran program in `src/tests/` that runs the
-compiled kernels and asserts the result against something it shares no code with: the monomials a row must be exact
-on, a smooth function and its exact derivatives, a mirror or symmetry identity, ADAM's own code compiled verbatim, the
-host for the device. The generator adds a case of its own (C1): it checks the rows before any Fortran exists. The
-programs are the test suite (`bash scripts/run_tests.sh`), and with `GIDEON_REPORT_DIR` set they also write the data
-from which these pages are drawn (`scripts/run_report.sh`). Every table and figure of this section is generated from
-that data: rerun the script after any change of the generator or the kernels.
+GIDEON's Verification & Validation documentation is organized around two orthogonal separations so every measurement can
+be audited at first glance ([Methodology & V&V Scope](./methodology)):
 
-Each page has the same sections: case and scope, models and numerics with links to the code, the program and how to
-run it, results, findings. The tag of a card says what kind of check it is:
+1. **Oracle provenance — External `AMOS` Oracles vs Internal Suite:**
+   - **[V&V: AMOS Oracles](./amos) (`AM1`, `AM2`)** cross-verify GIDEON's 1-D/3-D explicit, finite-volume deconvolution,
+     viscous face, compact Padé, flux-form dissipation, and filtering kernels against an independent multi-physics
+     reference library ([AMOS](https://github.com/szaghi/AMOS)) and time-stepper ([SELAH](https://github.com/szaghi/SELAH)).
+   - **[V&V: Internal Suite](./orders) (`A1`–`A5`)** verifies all 332 explicit kernels, 40 3-D operators, and 29 compact
+     operators on standalone analytical waveforms, polynomials, Fourier modes, and discontinuity-coupled lines.
+2. **V&V epistemology — Code Verification vs Solution Verification vs Validation vs Contracts:**
+   - **Code Verification** measures exact discretization error $E(h) = \|u_h - u_{\mathrm{exact}}\|$, multi-grid
+     least-squares order $\hat{p} \pm \sigma_{\hat{p}}$, asymptotic consistency $R_{\mathrm{asymp}} \to 1$, and clearance
+     above the measurement floor $U_{\mathrm{ref}} + U_{\mathrm{ro}}(h)$.
+   - **Solution Verification** withholds $u_{\mathrm{exact}}$ and quantifies fine-grid discretization uncertainty via
+     Roache's 4-grid Grid Convergence Index $\mathrm{GCI}_{21}$ ($F_s = 1.25$).
+   - **Physical Validation** (comparing continuum closures and boundary conditions against experimental uncertainty
+     $U_{\mathrm{exp}}$) belongs to full PDE solvers (`ADAM`), never to pure stencil operators ([scope matrix](./methodology)).
+   - **[Software Contracts & Regression](/regression/) (`C1`–`C8`, `R1`–`R3`)** enforce exact rational rows, mirrors,
+     `IEEE NaN` dispatch guards, frozen-reference equivalence, host-vs-GPU bit parity, golden baselines, and 100 %
+     mutation kill rate.
 
-- **contract**: an identity that must hold exactly or within a stated tolerance: rows by their meaning, exactness,
-  mirrors and symmetries, dispatch, equivalence with ADAM, host and device;
-- **accuracy**: an order of accuracy, a convergence rate, a spectral property.
+## Quantitative Order & Uncertainty Dashboard
+
+Every point and number below is generated programmatically by `scripts/run_report.sh` (`vv_metrics.py`, `make_tables.py`,
+`make_figures.py`):
+
+![Executive V&V ledger comparing observed minus design order and uncertainty across AMOS external oracles and internal verification families, alongside finest errors and Roache GCI against measurement floors](/verification/vv-ledger.png)
+
+<!--@include: ./_tables/vv-ledger.md-->
 
 <div class="gideon-casts">
 <figure class="gideon-cast" style="--ar: 2.25">
 <video class="light-only" autoplay loop muted playsinline poster="/verification/casts/advection-light.png" aria-label="Linear advection of a wave packet, centred and upwind first derivatives"><source src="/verification/casts/advection-light.webm" type="video/webm"><source src="/verification/casts/advection-light.mp4" type="video/mp4"></video>
 <video class="dark-only" autoplay loop muted playsinline poster="/verification/casts/advection-dark.png" aria-label="Linear advection of a wave packet, centred and upwind first derivatives"><source src="/verification/casts/advection-dark.webm" type="video/webm"><source src="/verification/casts/advection-dark.mp4" type="video/mp4"></video>
-<figcaption>A wave packet advected over two periods, 128 cells, by GIDEON's compiled first derivatives: the centred kernels disperse (c2 lags behind the exact packet, c4 nearly keeps up), the upwind one dissipates. <a href="./spectral">Case A3</a>.</figcaption>
+<figcaption>A wave packet advected over two periods, 128 cells, by GIDEON's compiled first derivatives: the centred kernels disperse (c2 lags behind the exact packet, c4 nearly keeps up), the upwind one dissipates. Quantified by both Code Verification and Solution Verification (Roache GCI) in <a href="./spectral">Case A3</a>.</figcaption>
 </figure>
 </div>
 
 ## What a user of the kernels should know
 
-The findings that change how the kernels are used, each documented on its page:
-
-- **The orders of every kernel are observed in quadruple precision only.** In double precision the round-off floor
-  hides the asymptotic range of the wide stencils; the R16P build resolves all of them ([A1](./orders)). The
-  generator measures the rows themselves at 100 digits ([C1](./rows)).
-- **Only the one- and two-cell upwind first derivatives are stable advection operators on their own.** From three
-  cells on, every fully one-sided first derivative amplifies a band of wavenumbers of a wave moving towards it
-  ([A3](./spectral)). The wider rows are exact and kept as building blocks.
-- **A centred row does not dissipate.** The pair form makes the imaginary part of the modified wavenumber zero to
-  round-off, in the compiled kernels as in the rows ([A3](./spectral)); a centred scheme needs its dissipation from
-  elsewhere.
-- **The FV centred cell-average derivatives have the rows of the FD node derivatives** of the same window, exactly:
-  the averaging factor of a Fourier mode cancels. The kernels differ in arithmetic (a flux difference, a pair form),
-  not in the operator ([C1](./rows)).
-- **ADAM's left-side upwind face value and first derivative are wrong for two or more cells**, and ADAM's upwind names
-  flip between the first derivative and the others; GIDEON fixes both and is bitwise equal to ADAM wherever ADAM is
-  right ([C5](./adam)).
-- **A run-time order costs a `select case` per call**, and an order without a kernel returns a NaN, never a number
-  ([C4](./dispatch)).
-- **An upwind-biased face value is the centred one plus one face difference**, exactly: a sensor can dial the
-  dissipation between the two. The one-sided values do not split this way ([C7](./split)).
-- **The compact operators reach their orders on periodic lines**, the centred ones without dissipation, the biased ones
-  dissipative on their upwind side; the line solves are bitwise equal on the device ([A4](./lines), [C8](./solvers)).
-- **Rows replaced by given values keep the compact order away from them**: the band's inverse decays geometrically
-  ([A5](./coupling)).
+- **The orders of every wide kernel (`c8`–`c12`, `p6`–`p10`) are observable in quadruple precision (`R16P`) only.** In
+  double precision the $O(\varepsilon/h^n)$ round-off floor overtakes truncation before the pre-asymptotic regime ends;
+  `R16P` resolves all 332 1-D kernels ([A1](./orders)), all 29 compact operators ([A4](./lines)), and all 20 3-D
+  vector-calculus operators on `AMOS` fields ([AM1](./amos-3d)).
 - **3-D linear finite-volume derivatives commute with volume averaging, whereas point values and nonlinear convective
-  fluxes need 3-D tensor-product deconvolution above second order**, and directional compact curls cut 3-D Maxwell
-  dispersion error by an order of magnitude while keeping $\nabla_h\cdot\mathbf{B}$ at round-off ([A6 & A7](./amos)).
+  fluxes stall at $O(h^2)$ without 3-D deconvolution.** Tensor-product deconvolution (`gideon_fv_point_c` /
+  `gideon_fd_average_c`) restores full $O(h^4)$, $O(h^6)$, and $O(h^8)$ accuracy ([AM1](./amos-3d)).
+- **Directional compact curls cut 3-D Maxwell dispersion error by an order of magnitude while keeping
+  $\nabla_h\cdot\mathbf{B}$ at machine round-off**, and curvature-dialled `gideon_fv_face_diss_c6` + compact
+  `gideon_fd_filter_p6` cuts $82\,\%$ of Gibbs total-variation overshoot on coarse visco-resistive MHD shocks
+  ([AM2](./amos-maxwell)).
+- **Only the one- and two-cell upwind first derivatives are stable standalone advection operators.** From three cells on,
+  fully one-sided first derivatives amplify a band of wavenumbers ([A3](./spectral)); use upwind-biased face splits
+  ([C7](./split)) or nonlinear WENO/TENO reconstructions instead.
+- **Centred rows do not dissipate** (zero imaginary modified wavenumber to round-off, [A3](./spectral)), and **FV
+  centred cell-average derivatives share the exact weights of FD node derivatives** ([C1](./rows)).
+- **ADAM's left-side upwind face value and first derivative are defective for two or more cells** and flip upwind naming
+  above `d1`; GIDEON fixes both and is bitwise equal wherever ADAM is sound ([C5](./adam)).
+- **Run-time order dispatch returns an `IEEE NaN` on invalid orders** ([C4](./dispatch)), **masked compact rows preserve
+  full compact order away from jumps** ([A5](./coupling)), and **fused algebraic `AMOS + GIDEON` GPU kernels are
+  100 % bitwise identical (`16384 / 16384`) to the host under `--varset nofma`** ([AM1](./amos-3d), [C6](./device)).
 
-## Contracts
+## V&V Catalog by Pillar
 
-What must hold exactly, or bit for bit: the rows, their compiled values, their identities, the dispatch, ADAM's
-values, the device.
-
-<div class="gideon-gallery gideon-catalog">
-
-[![The windows](/guide/windows-upwind.png)<strong>C1 Rows by their meaning</strong><span>every row derived in exact rationals, its order at 100 digits, ADAM's tables cross-checked, the mirrors proven</span><em>contract</em>](./rows)
-
-[<strong>C2 Exactness and leading error</strong><span>every compiled kernel exact on the monomials up to its degree, and off by the derived error on the next</span><em>contract</em>](./exactness)
-
-[<strong>C3 Mirrors and symmetries</strong><span>left side = mirrored right side, odd data to zero, power-of-two scalings: bitwise</span><em>contract</em>](./properties)
-
-[<strong>C4 Run-time dispatch</strong><span>every dispatcher calls its kernel, bitwise; NaN for an order without one</span><em>contract</em>](./dispatch)
-
-[![Equivalence with ADAM](/verification/adam.png)<strong>C5 Equivalence with ADAM</strong><span>ADAM's FDV operators compiled verbatim: bitwise where ADAM is right, its defects A–F reproduced</span><em>contract</em>](./adam)
-
-[<strong>C6 Host and device</strong><span>every kernel in an OpenACC loop on the GPU against the host</span><em>contract</em>](./device)
-
-[<strong>C7 The upwind–central split</strong><span>every biased face value = the centred one + one face difference, proven exactly; the one-sided ones do not split</span><em>contract</em>](./split)
-
-[<strong>C8 The line solvers</strong><span>tridiagonal and pentadiagonal, bounded and periodic, three variants, against a dense solve and on the GPU</span><em>contract</em>](./solvers)
-
-</div>
-
-## Accuracy
-
-The design order of every kernel and every 3-D operator, and how the operators treat each Fourier mode.
+### 1. External-Oracle Verification (`AMOS`)
 
 <div class="gideon-gallery gideon-catalog">
 
-[![Orders of accuracy](/verification/orders.png)<strong>A1 Orders of accuracy</strong><span>e(h) on a generic smooth function, R4P, R8P and R16P: where round-off hides the order, and where it does not</span><em>accuracy</em>](./orders)
+[![AMOS 3-D R16P convergence and FV deconvolution](/verification/amos-3d.png)<strong>AM1 3-D Vector Calculus & FV Deconvolution</strong><span>20/20 3-D R16P orders on 38-digit AMOS NS/MHD/EM fields, 1-D & 3-D FV deconvolution, Clenshaw supersonic BL, dual-GPU parity</span><em>AMOS · Code VV</em>](./amos-3d)
 
-[<strong>A2 3-D operators</strong><span>gradient, divergence, curl, Laplacian, FD and FV, every order, exact on polynomials with unequal steps</span><em>accuracy</em>](./operators-3d)
-
-[![Spectral properties](/verification/spectral-upwind.png)<strong>A3 Spectral properties</strong><span>dispersion and dissipation of the first and second derivatives, from the rows and from the compiled kernels; a wave packet advected</span><em>accuracy</em>](./spectral)
-
-[<strong>A4 Compact operators</strong><span>29 compact operators: rows exact, orders on periodic lines, symbols, filters' transfer functions, on the GPU</span><em>accuracy</em>](./lines)
-
-[<strong>A5 Compact-WENO coupling</strong><span>compact rows where smooth, given values at a step: the values kept, conservation, the order away from the step</span><em>accuracy</em>](./coupling)
-
-[![AMOS verification](/verification/amos-maxwell.png)<strong>A6 & A7 AMOS verification</strong><span>3-D R16P vector calculus, 3-D FV deconvolution, Clenshaw BL/MHD, dual-GPU parity, 3-D Whistler Maxwell curl & div B involution, Becker MHD shock capture</span><em>accuracy</em>](./amos)
+[![AMOS 3-D Whistler Maxwell and Becker shock](/verification/amos-maxwell.png)<strong>AM2 3-D Maxwell, Dissipation & Shocks</strong><span>SELAH-stepped 3-D Whistler Maxwell explicit vs compact curls, round-off div B involution, split advection, Becker MHD shock Roache GCI</span><em>AMOS · Code & Solution VV</em>](./amos-maxwell)
 
 </div>
 
-## Regression
+### 2. Internal Code & Solution Verification
 
-The values themselves, pinned by golden files, the suite's power to catch planted defects, and the CI that runs it
-all: [Regression](/regression/).
+<div class="gideon-gallery gideon-catalog">
 
-## Running it
+[![Orders of accuracy](/verification/orders.png)<strong>A1 1-D Orders & Round-off Floors</strong><span>all 332 kernels across R4P, R8P, R16P with multi-grid uncertainty and arithmetic floor budgets</span><em>Internal · Code VV</em>](./orders)
+
+[<strong>A2 3-D Polynomial Exactness</strong><span>gradient, divergence, curl, Laplacian, FD and FV, orders 2–10, exact on anisotropic grids</span><em>Internal · Exactness</em>](./operators-3d)
+
+[![Spectral properties](/verification/spectral-upwind.png)<strong>A3 Spectral & Wave-Packet Advection</strong><span>modified wavenumbers of 1-D derivatives plus Code & Solution Verification (Roache GCI) on an advected wave packet</span><em>Internal · Code & Solution VV</em>](./spectral)
+
+[<strong>A4 Compact Operators</strong><span>29 Padé derivatives, face operators, and filters: 100-digit rows, R16P plateau orders & uncertainties, Fourier symbols, GPU line solves</span><em>Internal · Code VV</em>](./lines)
+
+[<strong>A5 Compact-WENO Step Coupling</strong><span>masked tridiagonal solves across a discontinuity: bitwise jump values, exact conservation, R16P orders away from the jump</span><em>Internal · Code VV</em>](./coupling)
+
+</div>
+
+### 3. Software Contracts & Regression
+
+<div class="gideon-gallery gideon-catalog">
+
+[![The windows](/guide/windows-upwind.png)<strong>C1 Rational Rows (100-digit)</strong><span>every row derived in exact rationals, its order at 100 digits, ADAM's tables cross-checked, mirrors proven</span><em>contract</em>](./rows)
+
+[<strong>C2 Exactness & Leading Error</strong><span>every compiled kernel exact on monomials up to degree K, matching the derived rational error on K+1</span><em>contract</em>](./exactness)
+
+[<strong>C3 Mirrors & Symmetries</strong><span>left side = mirrored right side, odd data to zero, power-of-two scalings: bitwise</span><em>contract</em>](./properties)
+
+[<strong>C4 Run-Time Dispatch & NaN Guard</strong><span>every dispatcher calls its kernel bitwise; invalid order returns IEEE NaN</span><em>contract</em>](./dispatch)
+
+[![Equivalence with ADAM](/verification/adam.png)<strong>C5 Frozen-Reference Equivalence</strong><span>ADAM's FDV operators compiled verbatim: 329 bitwise matches, defects A–F reproduced</span><em>contract</em>](./adam)
+
+[<strong>C6 Host vs GPU Parity</strong><span>every kernel in OpenACC and OpenMP-target GPU loops against the host</span><em>contract</em>](./device)
+
+[<strong>C7 Upwind–Central Split</strong><span>every biased face value = centred + one face difference, proven in rationals and compiled</span><em>contract</em>](./split)
+
+[<strong>C8 Tridiagonal & Pentadiagonal Solvers</strong><span>bounded, periodic, and masked line solvers against dense Gaussian elimination and on the GPU</span><em>contract</em>](./solvers)
+
+[![Mutation testing](/regression/mutation.png)<strong>R1–R3 Golden Baselines, Mutation & CI</strong><span>pinned R4P/R8P/R16P golden files, 100 % planted-defect kill rate, multi-compiler CI matrix</span><em>regression</em>](/regression/)
+
+</div>
+
+## Programs and reproducibility
 
 ```bash
-fobis build --mode tests-gnu && bash scripts/run_tests.sh   # the suite, double precision
-fobis build --mode tests-gnu-r16 && bash scripts/run_tests.sh --exe-dir exe-r16   # the orders, quadruple precision
-scripts/run_report.sh [--gpu]                                 # every build, the data, tables, figures, casts
-python3 scripts/gen_gideon.py --check                         # C1: the rows, before any Fortran
+fobis build --mode tests-gnu && bash scripts/run_tests.sh                 # fast 18-program suite (R8P)
+fobis build --mode tests-gnu-r16 && bash scripts/run_tests.sh --exe-dir exe-r16
+CUDA_VISIBLE_DEVICES=0 bash scripts/run_report.sh --gpu                   # full CSV data, tables, figures, casts
+python3 scripts/gen_gideon.py --check                                     # C1: exact rational rows
 ```
 
-The programs and the page of each:
-
-| Program | Page | Builds |
-|---|---|---|
-| `scripts/gen_gideon.py --check` | [C1 Rows by their meaning](./rows) | Python 3, exact rationals |
-| `gideon_test_tables` | [C2 Exactness and leading error](./exactness) | every |
-| `gideon_test_properties` | [C3 Mirrors and symmetries](./properties) | every |
-| `gideon_test_dispatch` | [C4 Run-time dispatch](./dispatch) | every |
-| `gideon_test_adam` | [C5 Equivalence with ADAM](./adam) | R8P only |
-| `gideon_test_device` | [C6 Host and device](./device) | every (on the device with OpenACC) |
-| `gideon_test_order` | [A1 Orders of accuracy](./orders) | every |
-| `gideon_test_operators_3d` | [A2 3-D operators](./operators-3d) | every |
-| `gideon_test_spectral`, `gideon_vv_advection` | [A3 Spectral properties](./spectral) | every |
-| `scripts/gen_gideon.py --check`, `gideon_test_split` | [C7 The upwind–central split](./split) | Python 3; every |
-| `gideon_test_solvers` | [C8 The line solvers](./solvers) | every (on the device with OpenACC) |
-| `gideon_test_lines` | [A4 Compact operators](./lines) | every (on the device with OpenACC) |
-| `gideon_test_coupling` | [A5 Compact-WENO coupling](./coupling) | every (on the device with OpenACC) |
-| `gideon_test_golden` | [Golden values](/regression/golden) | every (one golden file per kind) |
-| `gideon_test_lines_golden` | [Golden values](/regression/golden) | every (the compact operators) |
-| `gideon_test_kinds` | the kinds reach a client through `use gideon` | every |
-| `gideon_test_amos` | [A6 & A7 AMOS verification](./amos) | every (R4P, R8P, R16P, OpenACC, OpenMP target) |
-| `gideon_vv_amos` | [A6 & A7 AMOS verification](./amos) | R4P, R8P, OpenACC |
+| Program | Pillar | Page | Builds |
+|---|---|---|---|
+| `gideon_test_amos` | AMOS Oracles | [AM1 3-D Vector Calculus & Deconvolution](./amos-3d), [AMOS Overview](./amos) | `R4P`, `R8P`, `R16P`, `OpenACC`, `OpenMP target`, `fpm` |
+| `gideon_vv_amos` | AMOS Oracles | [AM2 3-D Maxwell, Dissipation & Shocks](./amos-maxwell), [AMOS Overview](./amos) | `R4P`, `R8P`, `OpenACC`, `fpm` |
+| `gideon_test_order` | Internal Suite | [A1 1-D Orders & Round-off Floors](./orders) | every |
+| `gideon_test_operators_3d` | Internal Suite | [A2 3-D Polynomial Exactness](./operators-3d) | every |
+| `gideon_test_spectral`, `gideon_vv_advection` | Internal Suite | [A3 Spectral & Wave-Packet Advection](./spectral) | every (`gideon_vv_advection`: `R4P`, `R8P`, `OpenACC`) |
+| `gideon_test_lines` | Internal Suite | [A4 Compact Operators](./lines) | every (on GPU with `OpenACC`) |
+| `gideon_test_coupling` | Internal Suite | [A5 Compact-WENO Step Coupling](./coupling) | every (on GPU with `OpenACC`) |
+| `scripts/gen_gideon.py --check` | Contracts | [C1 Rational Rows](./rows), [C7 Split](./split) | Python 3, exact rationals |
+| `gideon_test_tables` | Contracts | [C2 Exactness & Leading Error](./exactness) | every |
+| `gideon_test_properties` | Contracts | [C3 Mirrors & Symmetries](./properties) | every |
+| `gideon_test_dispatch` | Contracts | [C4 Run-Time Dispatch](./dispatch) | every |
+| `gideon_test_adam` | Contracts | [C5 Frozen-Reference Equivalence](./adam) | `R8P` only |
+| `gideon_test_device` | Contracts | [C6 Host vs GPU Parity](./device) | every (on GPU with `OpenACC`) |
+| `gideon_test_split` | Contracts | [C7 Upwind–Central Split](./split) | every |
+| `gideon_test_solvers` | Contracts | [C8 Line Solvers](./solvers) | every (on GPU with `OpenACC`) |
+| `gideon_test_golden`, `gideon_test_lines_golden` | Regression | [R1 Golden Baselines](/regression/golden) | every (one golden file per kind) |
+| `gideon_test_kinds` | Contracts | kinds re-exported through `use gideon` | every |
 
 ## From the data to the pages
 
-No number of this section is typed. `scripts/run_report.sh` builds the test programs (R8P, R16P, R4P, and with
-`--gpu` the OpenACC build), runs each with `GIDEON_REPORT_DIR` set so that it writes its data (CSV files, the frames of
-the advection), keeps every output, and then draws the pages from them with the scripts of `docs/scripts`:
-
-| Script | Reads | Writes |
+| Script | Reads | Writes / Role |
 |---|---|---|
-| `make_tables.py` | the generator's JSON, the test outputs and CSV files, the golden files, the recorded mutation run (`notes/mutation-run-*.txt`), the benchmark data (`notes/bench-data`) | `docs/verification/_tables`, `docs/regression/_tables` |
-| `make_figures.py` | the same | every figure of `docs/public/guide`, `docs/public/verification`, `docs/public/regression`, light and dark |
-| `make_animations.py` | the frames of `gideon_vv_advection` | `docs/public/verification/casts`: WebM, MP4 and a poster per theme (needs ffmpeg) |
-| `make_cookbook_tables.py` | `src/lib/*.F90` only (`--check`: exit 1 when a table is stale) | the tables of the cookbook and of the [API overview](/api/) (docs/ford.md) |
+| `vv_metrics.py` | multi-grid `(h, e, floor)` and 4-grid `(h, delta_43, delta_32, delta_21)` series | dual-regime Code-Verification ($\hat{p} \pm \sigma_{\hat{p}}$, $R_{\mathrm{asymp}}$, $U_{\mathrm{floor}}$) and Solution-Verification (Roache $\mathrm{GCI}_{21}$) estimators |
+| `make_tables.py` | `rows.json`, test outputs and CSVs, golden files, `notes/mutation-run-*.txt`, `notes/bench-data` | `docs/verification/_tables/*.md`, `docs/regression/_tables/*.md` |
+| `make_figures.py` | the same + `figure_theme.py` + `gideon_palette.py` | light and `-dark` PNGs in `docs/public/{guide,verification,regression}` |
+| `make_animations.py` | `advection-frames-*.dat` | `docs/public/verification/casts` (WebM, MP4, posters) |
+| `make_cookbook_tables.py` | `src/lib/*.F90` (`--check`: exits 1 if stale) | cookbook & [API overview](/api/) (`docs/ford.md`) tables |
 
-The figures share two modules: `figure_theme.py`, the light (washi) and dark (smoked bronze) styles, SETH's and
-ADAM's copy with GIDEON's dark tokens ([its identity](https://github.com/szaghi/GIDEON/blob/main/docs/brand/BRAND.md)),
-which draws every figure a second time as `<name>-dark.png` for the dark theme; and `gideon_palette.py`, the grounds
-and the colours of the data. The Python needs numpy and matplotlib (`GIDEON_DOCS_PYTHON`, else
-`exe/.docs-venv/bin/python`, else `python3`).
-
-What the pages say about the code is checked too: `scripts/check_docs.py` fails when a public entity, a module, a test
-program, an example, a fobos mode, a script or a figure is named on no page, when a page names a `gideon_*` procedure
-or an ADAM routine that does not exist, or when an image, a link, an include or a snippet does not resolve. The code of
-the tutorials and the cookbook is compiled and run by `scripts/run_examples.sh`, each output compared with the one the
-page shows.
+Documentation integrity is enforced in CI by `scripts/check_docs.py` (every public symbol, module, test program,
+example, `fobos` mode, script, figure, redirect, sidebar link, and `gideon_*` identifier) and `scripts/check_landing.py`,
+while `scripts/run_examples.sh` compiles and checks every tutorial and cookbook program.

@@ -6,7 +6,7 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 const apiSidebarFile = resolve(__dirname, '../api/_sidebar.json')
 const apiSidebar = existsSync(apiSidebarFile) ? JSON.parse(readFileSync(apiSidebarFile, 'utf-8')) : []
 
-export default withMermaid({
+const config = withMermaid({
   title: 'GIDEON',
   description: 'Generated Interpolations and Derivatives, Exact to Order N: finite-difference and finite-volume stencil operators for HPC',
   base: '/GIDEON/',
@@ -61,13 +61,12 @@ export default withMermaid({
     logo: { light: '/logo-nav.svg', dark: '/logo-nav-dark.svg', alt: 'GIDEON' },
     siteTitle: 'GIDEON',
     nav: [
-      { text: 'Start',        link: '/guide/' },
-      { text: 'Tutorials',    link: '/tutorials/' },
-      { text: 'Cookbook',     link: '/cookbook/' },
-      { text: 'Verification', link: '/verification/' },
-      { text: 'Regression',   link: '/regression/' },
-      { text: 'API',          link: '/api/' },
-      { text: 'GitHub',       link: 'https://github.com/szaghi/GIDEON' },
+      { text: 'Start',     link: '/guide/' },
+      { text: 'Tutorials', link: '/tutorials/' },
+      { text: 'Cookbook',  link: '/cookbook/' },
+      { text: 'V&V',       link: '/verification/' },
+      { text: 'API',       link: '/api/' },
+      { text: 'GitHub',    link: 'https://github.com/szaghi/GIDEON' },
     ],
 
     // One sidebar for the whole site, in reading order: it is also the chain of the Previous / Next links at the foot
@@ -119,28 +118,35 @@ export default withMermaid({
           { text: 'The generator', link: '/guide/generator' },
           { text: 'Performance',   link: '/guide/performance' },
         ] },
-        { text: 'Verification', collapsed: true, items: [
-          { text: 'Verification catalog', link: '/verification/' },
-          { text: 'C1 Rows by their meaning',       link: '/verification/rows' },
-          { text: 'C2 Exactness and leading error', link: '/verification/exactness' },
-          { text: 'C3 Mirrors and symmetries',      link: '/verification/properties' },
-          { text: 'C4 Run-time dispatch',           link: '/verification/dispatch' },
-          { text: 'C5 Equivalence with ADAM',       link: '/verification/adam' },
-          { text: 'C6 Host and device',             link: '/verification/device' },
-          { text: 'C7 The upwind–central split',    link: '/verification/split' },
-          { text: 'C8 The line solvers',            link: '/verification/solvers' },
-          { text: 'A1 Orders of accuracy',          link: '/verification/orders' },
-          { text: 'A2 3-D operators',               link: '/verification/operators-3d' },
-          { text: 'A3 Spectral properties',         link: '/verification/spectral' },
-          { text: 'A4 Compact operators',           link: '/verification/lines' },
-          { text: 'A5 Compact-WENO coupling',       link: '/verification/coupling' },
-          { text: 'A6 & A7 AMOS verification',      link: '/verification/amos' },
+        { text: 'V&V: Executive Ledger', collapsed: false, items: [
+          { text: 'Executive Ledger & Orders', link: '/verification/' },
+          { text: 'Methodology & V&V Scope',   link: '/verification/methodology' },
         ] },
-        { text: 'Regression', collapsed: true, items: [
-          { text: 'Regression overview',    link: '/regression/' },
-          { text: 'Golden values',          link: '/regression/golden' },
-          { text: 'Mutation testing',       link: '/regression/mutation' },
-          { text: 'Continuous integration', link: '/regression/ci' },
+        { text: 'V&V: AMOS Oracles', collapsed: true, items: [
+          { text: 'AMOS Suite Overview',                      link: '/verification/amos' },
+          { text: 'AM1 3-D Vector Calculus & Deconvolution',  link: '/verification/amos-3d' },
+          { text: 'AM2 3-D Maxwell, Dissipation & Shocks',    link: '/verification/amos-maxwell' },
+        ] },
+        { text: 'V&V: Internal Suite', collapsed: true, items: [
+          { text: 'A1 1-D Orders & Round-off Floors',   link: '/verification/orders' },
+          { text: 'A2 3-D Polynomial Exactness',        link: '/verification/operators-3d' },
+          { text: 'A3 Spectral & Wave-Packet Advection', link: '/verification/spectral' },
+          { text: 'A4 Compact Operators',               link: '/verification/lines' },
+          { text: 'A5 Compact-WENO Step Coupling',      link: '/verification/coupling' },
+        ] },
+        { text: 'V&V: Contracts & Regression', collapsed: true, items: [
+          { text: 'Contracts & Regression Overview',    link: '/regression/' },
+          { text: 'C1 Rational Rows (100-digit)',       link: '/verification/rows' },
+          { text: 'C2 Exactness & Leading Error',       link: '/verification/exactness' },
+          { text: 'C3 Mirrors & Symmetries',            link: '/verification/properties' },
+          { text: 'C4 Run-Time Dispatch & NaN Guard',   link: '/verification/dispatch' },
+          { text: 'C5 Frozen-Reference Equivalence',    link: '/verification/adam' },
+          { text: 'C6 Host vs GPU Parity',              link: '/verification/device' },
+          { text: 'C7 Upwind–Central Split',            link: '/verification/split' },
+          { text: 'C8 Tridiagonal & Pentadiagonal',     link: '/verification/solvers' },
+          { text: 'R1 Golden Baselines',                link: '/regression/golden' },
+          { text: 'R2 Mutation Testing',                link: '/regression/mutation' },
+          { text: 'R3 Continuous Integration',          link: '/regression/ci' },
         ] },
         { text: 'Project', collapsed: true, items: [
           { text: 'Sources',      link: '/guide/sources' },
@@ -167,9 +173,25 @@ export default withMermaid({
   mermaid: {},
 
   vite: {
-    // es2022: mermaid 11.16+ emits syntax that esbuild cannot lower to vite's default es2020 target
+    // es2022: esbuild >=0.28 and mermaid 11.16+ reject vite 5's default es2020/safari14 target in both build and dev pre-bundling
+    esbuild: {
+      target: 'es2022',
+    },
+    optimizeDeps: {
+      include: ['mermaid', 'fastdom', 'cytoscape-fcose'],
+      esbuildOptions: {
+        target: 'es2022',
+      },
+    },
     build: {
       target: 'es2022',
     },
   },
 })
+
+// vitepress-plugin-mermaid 2.0.17 injects 'debug' into optimizeDeps.include, dropped by mermaid 11.16+
+if (config.vite?.optimizeDeps?.include) {
+  config.vite.optimizeDeps.include = config.vite.optimizeDeps.include.filter((d) => d !== 'debug')
+}
+
+export default config

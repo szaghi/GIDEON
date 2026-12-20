@@ -75,6 +75,12 @@ nearly keeps up; ul2 has damped the packet and shifted it.*
 
 <!--@include: ./_tables/spectral-advection.md-->
 
+Multi-grid ($N = 256, 512, 1024, 2048$, $r = 2$) Code Verification ($\hat{p} \pm \sigma_{\hat{p}}$ against exact 5-point
+Gauss–Legendre cell averages) side-by-side with reference-free Solution Verification (Roache's 4-grid $\mathrm{GCI}_{21}$,
+$F_s = 1.25$):
+
+<!--@include: ./_tables/spectral-advection-vv.md-->
+
 ## Findings
 
 - **Centred kernels do not dissipate.** Their imaginary part is zero to round-off in every kind, from the rows and from

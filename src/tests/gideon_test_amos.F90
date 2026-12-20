@@ -670,6 +670,15 @@ contains
          fl_arr(ksteps) = 4.0_R_P * epsilon(1.0_R_P) * abs(v_ex_pt) * real(s + 1_I4P, R_P)
       enddo
 
+      if (report) then
+         do k = 1_I4P, ksteps
+            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               '1d_deconv', 'fv_point_c', ord, k, real(h_arr(k), R8P), real(e_pt(k), R8P), real(fl_arr(k), R8P)
+            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               '1d_deconv', 'fd_average_c', ord, k, real(h_arr(k), R8P), real(e_av(k), R8P), real(fl_arr(k), R8P)
+         enddo
+      endif
+
       checks = checks + 2_I4P
       call find_plateau(ksteps, e_pt(1:ksteps), fl_arr(1:ksteps), h_arr(1:ksteps), 0.10_R_P, kbest, p1, p2)
       if (kbest == 0_I4P) then
@@ -890,6 +899,9 @@ contains
             endif
 
             if (report) then
+               write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+                  '3d_fv_lin', 'fv_gradient_c', ord, k, real(h, R8P), real(e_lin_avg(k), R8P), &
+                  real(24.0_R_P * epsilon(1.0_R_P) / h, R8P)
                write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
                   '3d_fv_deconv', 'fv_gradient_pt', ord, k, real(h, R8P), real(e_raw_pt(k), R8P), real(e_dec_pt(k), R8P)
                if (ord <= 6_I4P) then
@@ -1127,6 +1139,13 @@ contains
       enddo
 
       do iop = 1_I4P, 3_I4P
+         if (report) then
+            do k = 1_I4P, ksteps
+               write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+                  '1d_compact', trim(P_NAMES(iop)), ord, k, real(h_arr(k), R8P), &
+                  real(e_cmp(k, iop), R8P), real(fl_cmp(k, iop), R8P)
+            enddo
+         endif
          checks = checks + 1_I4P
          call find_plateau(ksteps, e_cmp(1:ksteps, iop), fl_cmp(1:ksteps, iop), h_arr(1:ksteps), &
                            0.08_R_P, kbest, p1, p2)
@@ -1170,6 +1189,11 @@ contains
          call gideon_fd_face_ur4(uz(1:4), u_ext)
          call gideon_fd_face_ur4(gz(1:4), g_ext)
          e_wall(k) = max(abs(u_ext), abs(g_ext - g_w))
+         if (report) then
+            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               'clenshaw_bl', trim(merge('bl_m2_wall_ur4', 'bl_m4_wall_ur4', iop == 1_I4P)), 4_I4P, k, &
+               real(h_bl, R8P), real(e_wall(k), R8P), real(2.0e-14_R8P + 8.0_R8P * real(eps_tbl, R8P), R8P)
+         endif
       enddo
       checks = checks + 1_I4P
       if (.not. is_r4) then
@@ -1187,8 +1211,8 @@ contains
          print '(A,2ES12.4)', 'WALL EXTRAP UR6 ACCURACY FAIL ', abs(u_ext), abs(g_ext - g_w)
       endif
 
-      ! Interior viscous face derivative (`gideon_fd_face_d1_c6`) inside panel 2 (`[0.486, 1.047]`, zeta0 = 0.75)
-      z0   = 0.75_R_P
+      ! Interior viscous face derivative (`gideon_fd_face_d1_c6`) at panel-3 midpoint (r = 1.5)
+      z0   = merge(1.273_R_P, 1.383_R_P, iop == 1_I4P)
       h_bl = 0.008_R_P
       do m = -4_I4P, 4_I4P
          call amos_ode_bl_similarity(mode_id=mode_bl, zeta=z0 + real(m, R_P) * h_bl, &
@@ -1198,7 +1222,7 @@ contains
       call gideon_fd_d1_c8(g_c(-4:4), h_bl, dg_ref)
 
       do k = 1_I4P, 4_I4P
-         h_bl = 0.064_R_P * (0.5_R_P ** (k - 1_I4P))
+         h_bl = 0.120_R_P * ((2.0_R_P / 3.0_R_P) ** (k - 1_I4P))
          do m = -2_I4P, 3_I4P
             call amos_ode_bl_similarity(mode_id=mode_bl, zeta=z0 + (real(m, R_P) - 0.5_R_P) * h_bl, &
                                         u_nd=qf(m), g_nd=qw(m), v_nd=v_nd)
@@ -1207,11 +1231,17 @@ contains
          call gideon_fd_face_d1_c6(qw(-2:3), h_bl, p2)
          e_bl_u(k) = abs(p1 - du_ref)
          e_bl_g(k) = abs(p2 - dg_ref)
+         if (report) then
+            write(ucsv, '(A,",",A,",",I0,",",I0,",",ES16.8E4,",",ES16.8E4,",",ES16.8E4)') &
+               'clenshaw_bl', trim(merge('bl_m2_face_d1_c6', 'bl_m4_face_d1_c6', iop == 1_I4P)), 6_I4P, k, &
+               real(h_bl, R8P), real(max(e_bl_u(k), e_bl_g(k)), R8P), &
+               real((2.0e-14_R8P + 8.0_R8P * real(eps_tbl, R8P)) / real(h_bl, R8P), R8P)
+         endif
       enddo
       checks = checks + 1_I4P
       if (.not. is_r4) then
-         p1 = log(e_bl_u(1) / e_bl_u(2)) / log(2.0_R_P)
-         p2 = log(e_bl_g(1) / e_bl_g(2)) / log(2.0_R_P)
+         p1 = log(e_bl_u(1) / e_bl_u(2)) / log(1.5_R_P)
+         p2 = log(e_bl_g(1) / e_bl_g(2)) / log(1.5_R_P)
          if (p1 < 5.65_R_P .or. p2 < 5.65_R_P) then
             fails = fails + 1_I4P
             print '(A,I0,A,2F7.3)', 'BL FACE_D1_C6 ORDER FAIL mode ', mode_bl, ': ', p1, p2

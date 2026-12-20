@@ -33,6 +33,10 @@ kept.
 
 <!--@include: ./_tables/coupling-builds.md-->
 
+### Standardized order & uncertainty summary (`d >= 0.2` away from jumps)
+
+<!--@include: ./_tables/coupling-orders.md-->
+
 ## Findings
 
 - Away from the step the coupled line keeps the compact order exactly: 5.00 and 7.00 in quadruple precision. The
