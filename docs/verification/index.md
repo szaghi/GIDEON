@@ -50,6 +50,9 @@ The findings that change how the kernels are used, each documented on its page:
   dissipative on their upwind side; the line solves are bitwise equal on the device ([A4](./lines), [C8](./solvers)).
 - **Rows replaced by given values keep the compact order away from them**: the band's inverse decays geometrically
   ([A5](./coupling)).
+- **3-D linear finite-volume derivatives commute with volume averaging, whereas point values and nonlinear convective
+  fluxes need 3-D tensor-product deconvolution above second order**, and directional compact curls cut 3-D Maxwell
+  dispersion error by an order of magnitude while keeping $\nabla_h\cdot\mathbf{B}$ at round-off ([A6 & A7](./amos)).
 
 ## Contracts
 
@@ -92,6 +95,8 @@ The design order of every kernel and every 3-D operator, and how the operators t
 
 [<strong>A5 Compact-WENO coupling</strong><span>compact rows where smooth, given values at a step: the values kept, conservation, the order away from the step</span><em>accuracy</em>](./coupling)
 
+[![AMOS verification](/verification/amos-maxwell.png)<strong>A6 & A7 AMOS verification</strong><span>3-D R16P vector calculus, 3-D FV deconvolution, Clenshaw BL/MHD, dual-GPU parity, 3-D Whistler Maxwell curl & div B involution, Becker MHD shock capture</span><em>accuracy</em>](./amos)
+
 </div>
 
 ## Regression
@@ -128,7 +133,8 @@ The programs and the page of each:
 | `gideon_test_golden` | [Golden values](/regression/golden) | every (one golden file per kind) |
 | `gideon_test_lines_golden` | [Golden values](/regression/golden) | every (the compact operators) |
 | `gideon_test_kinds` | the kinds reach a client through `use gideon` | every |
-| `gideon_test_amos` | [A2 3-D operators](./operators-3d), [C6 Host and device](./device) | every (R4P, R8P, R16P, OpenACC, OpenMP target) |
+| `gideon_test_amos` | [A6 & A7 AMOS verification](./amos) | every (R4P, R8P, R16P, OpenACC, OpenMP target) |
+| `gideon_vv_amos` | [A6 & A7 AMOS verification](./amos) | R4P, R8P, OpenACC |
 
 ## From the data to the pages
 

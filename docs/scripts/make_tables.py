@@ -7,7 +7,7 @@ mutation run (notes/mutation-run-*.txt, with the mutants of scripts/mutation_tes
 (notes/bench-data). The pages include the tables with <!--@include: ...-->; the directories are excluded from routing
 (docs/.vitepress/config.mts, **/_tables/**).
 
-    docs/verification/_tables/*.md     the verification cases (C1-C8, A1-A5)
+    docs/verification/_tables/*.md     the verification cases (C1-C8, A1-A7)
     docs/regression/_tables/*.md       golden values, mutation testing
 
 Usage: make_tables.py --report DIR   (DIR: the report directory of scripts/run_report.sh, default exe/report)
@@ -240,6 +240,7 @@ ADAM_GROUP = [  # (regex on the test's labels, the group shown, the audit item)
     (r'^fv d6 rupwind$', 'FV upwind d6 (ADAM: none)', 'C'),
     (r'\(FNL\)$', '3-D operators, FNL (directional) signature', ''),
     (r'\(CPU\)$', '3-D operators, CPU (cube) signature', ''),
+    (r'^(FD_D1 = FD1_CC|FV_FACE = FV1_CC)$', 'Run-time-indexed rows (`FD1_CC`, `FV1_CC`)', ''),
 ]
 
 
@@ -613,6 +614,188 @@ def p2_tables(r: Report) -> None:
                                                 'Failures'], b))
 
 
+def amos_plateau(rows: list[dict[str, str]]) -> tuple[float, float, float] | None:
+    """Finest resolved three-step plateau (p1, p2, e_fine) from amos-a6-r*.csv 3d_order rows."""
+    hs = [float(x['h']) for x in rows]
+    es = [float(x['error']) for x in rows]
+    fl = [float(x['aux']) for x in rows]
+    ok = [e > f and e > 0.0 for e, f in zip(es, fl, strict=True)]
+    ps = [
+        float(np.log(es[k] / es[k + 1]) / np.log(hs[k] / hs[k + 1])) if (ok[k] and ok[k + 1]) else -99.0
+        for k in range(len(rows) - 1)
+    ]
+    best: tuple[float, float, float] | None = None
+    for k in range(len(rows) - 2):
+        if ok[k] and ok[k + 1] and ok[k + 2] and abs(ps[k] - ps[k + 1]) <= 0.25:
+            best = (ps[k], ps[k + 1], es[k + 2])
+    return best
+
+
+def amos_tables(r: Report) -> None:
+    """Write A6 (amos-3d.md) and A7 (amos-maxwell.md) verification tables from report outputs and CSVs."""
+    # A6: build matrix + 3-D R8P/R16P observed orders + 3-D FV transverse ceiling vs deconvolution
+    b6: list[list[str]] = []
+    for tag, lab in r.builds():
+        p = r.out(tag, 'gideon_test_amos')
+        if not p.exists():
+            continue
+        txt = p.read_text()
+        where = 'device (OpenACC)' if tag == 'oac' else ('device (OpenMP)' if 'on_device = T' in txt else 'host')
+        m = re.search(
+            r'(\d+) checks, 3D measured (\d+)/(\d+), deconv\+compact measured (\d+), '
+            r'GPU alg bitwise (\d+)/(\d+), GPU worst rel\s+(\S+), failures (\d+)',
+            last_line(p, 'gideon_test_amos:'),
+        )
+        if m is None:
+            raise SystemExit(f'{p}: unexpected gideon_test_amos summary line')
+        chk, m3, t3, mdec, gbit, gtot, gw, nf = m.groups()
+        b6.append([
+            lab,
+            where,
+            f'{m3} / {t3}',
+            mdec,
+            f'{gbit} / {gtot}' if int(gtot) > 0 else '—',
+            sci(float(gw)) if int(gtot) > 0 else '—',
+            chk,
+            nf,
+        ])
+
+    a6_csv: dict[str, list[dict[str, str]]] = {}
+    for tag, bits in (('r64', 64), ('r128', 128)):
+        f = r.d / tag / f'amos-a6-r{bits}.csv'
+        if f.exists():
+            a6_csv[tag] = list(csv.DictReader(f.open()))
+
+    op_map = (
+        ('fd_gradient', 'gideon_fd_gradient_c'),
+        ('fd_divergenc', 'gideon_fd_divergence_c'),
+        ('fd_curl', 'gideon_fd_curl_c'),
+        ('fd_laplacian', 'gideon_fd_laplacian_c'),
+    )
+    ord_rows: list[list[str]] = []
+    for key, disp in op_map:
+        for ord_val in (2, 4, 6, 8, 10):
+            cells = [f'`{disp}{ord_val}`', str(ord_val)]
+            e_fine_str = '—'
+            for tag in ('r64', 'r128'):
+                sub = [
+                    x for x in a6_csv.get(tag, [])
+                    if x['section'] == '3d_order' and x['name'] == key and int(x['order']) == ord_val
+                ]
+                plat = amos_plateau(sub) if sub else None
+                cells.append(f'{plat[0]:.2f}, {plat[1]:.2f}' if plat else 'unresolved')
+                if tag == 'r128' and plat:
+                    e_fine_str = sci(plat[2])
+            cells.append(e_fine_str)
+            ord_rows.append(cells)
+
+    dec_src = a6_csv.get('r128') or a6_csv.get('r64') or []
+    dec_rows: list[list[str]] = []
+    for sec, label_fn, ords in (
+        ('3d_fv_deconv', lambda o: f'Point gradient (`gideon_fv_gradient_c{o}` + `gideon_fv_point_c{o}`)', (4, 6, 8)),
+        ('3d_fv_nlflux', lambda o: f'Nonlinear cell-average flux $\\overline{{u\\nabla T}}$ (`gideon_fv_gradient_c{o}`)', (4, 6)),
+    ):
+        for ord_val in ords:
+            sub = [x for x in dec_src if x['section'] == sec and int(x['order']) == ord_val]
+            if len(sub) >= 2:
+                h1, h2 = float(sub[-2]['h']), float(sub[-1]['h'])
+                er1, er2 = float(sub[-2]['error']), float(sub[-1]['error'])
+                ed1, ed2 = float(sub[-2]['aux']), float(sub[-1]['aux'])
+                p_raw = float(np.log(er1 / er2) / np.log(h1 / h2))
+                p_dec = float(np.log(ed1 / ed2) / np.log(h1 / h2))
+                dec_rows.append([label_fn(ord_val), str(ord_val), f'{p_raw:.2f}', f'{p_dec:.2f}', sci(ed2)])
+
+    a6_md = (
+        '### Build matrix (`gideon_test_amos`)\n\n'
+        + table(
+            ['Build', 'Where', '3-D orders measured', 'Deconv + compact measured', 'Fused algebraic bitwise',
+             'Worst difference / scale', 'Checks', 'Failures'],
+            b6,
+        )
+        + '\n### 3-D vector-calculus orders on AMOS fields (`R8P` vs `R16P`)\n\n'
+        + table(['3-D operator', 'Design', 'Observed, R8P', 'Observed, R16P', 'Finest plateau error (R16P)'], ord_rows)
+        + '\n### 3-D finite-volume transverse ceiling vs tensor-product deconvolution\n\n'
+        + table(['3-D functional', 'Design', 'Raw 3-D averages (order)', '3-D deconvolved (order)', 'Finest error'], dec_rows)
+    )
+    write(VT / 'amos-3d.md', a6_md)
+
+    # A7: build matrix + 3-D Whistler Maxwell + PEC cavity / upwind-central split / filter orders
+    b7: list[list[str]] = []
+    for tag, lab in r.builds():
+        p = r.out(tag, 'gideon_vv_amos')
+        if not p.exists():
+            continue
+        m = re.search(
+            r'(\d+) checks, max divB drift/scale\s+(\S+), c6/p6 error ratio\s+(\S+), '
+            r'Becker TV overshoot cut\s+(\S+), failures (\d+)',
+            last_line(p, 'gideon_vv_amos:'),
+        )
+        if m is None:
+            raise SystemExit(f'{p}: unexpected gideon_vv_amos summary line')
+        chk, divb, ratio, tvcut, nf = m.groups()
+        b7.append([lab, sci(float(divb)), f'{float(ratio):.2f}x', f'{100.0 * float(tvcut):.0f} %', chk, nf])
+
+    f7 = r.d / 'r64' / 'amos-a7-r64.csv'
+    a7_rows = list(csv.DictReader(f7.open())) if f7.exists() else []
+    mw_rows: list[list[str]] = []
+    for sch, disp_label in (
+        ('fd_curl_c2', '`gideon_fd_curl_c2`'),
+        ('fd_curl_c4', '`gideon_fd_curl_c4`'),
+        ('fd_curl_c6', '`gideon_fd_curl_c6`'),
+        ('fd_curl_c8', '`gideon_fd_curl_c8`'),
+        ('fd_curl_p4', 'directional `gideon_fd_d1_p4`'),
+        ('fd_curl_p6', 'directional `gideon_fd_d1_p6`'),
+        ('fd_curl_p8', 'directional `gideon_fd_d1_p8`'),
+    ):
+        sub = [x for x in a7_rows if x['section'] == 'maxwell3d' and x['scheme'] == sch]
+        if len(sub) >= 2:
+            ord_val = int(sub[0]['order'])
+            e16 = next((float(x['err_linf']) for x in sub if int(x['n']) == 16), float(sub[-2]['err_linf']))
+            e24 = float(sub[-1]['err_linf'])
+            h_a, h_b = float(sub[-2]['h']), float(sub[-1]['h'])
+            e_a, e_b = float(sub[-2]['err_linf']), float(sub[-1]['err_linf'])
+            p_obs = float(np.log(e_a / e_b) / np.log(h_a / h_b))
+            max_div = max(float(x['divb_drift']) for x in sub)
+            mw_rows.append([disp_label, str(ord_val), sci(e16), sci(e24), f'{p_obs:.2f}', sci(max_div)])
+
+    pde_rows: list[list[str]] = []
+    sec_labels = {
+        'pec_cavity': 'Driven PEC cavity',
+        'upwind_split': 'Upwind-central split advection',
+        'filter': 'Periodic Nyquist filter',
+    }
+    for sec in ('pec_cavity', 'upwind_split', 'filter'):
+        seen: list[str] = []
+        for x in a7_rows:
+            if x['section'] == sec and x['scheme'] not in seen:
+                seen.append(x['scheme'])
+        for sch in seen:
+            sub = [x for x in a7_rows if x['section'] == sec and x['scheme'] == sch]
+            if len(sub) >= 2:
+                e_c, e_f = float(sub[-2]['err_linf']), float(sub[-1]['err_linf'])
+                h_c, h_f = float(sub[-2]['h']), float(sub[-1]['h'])
+                p_obs = float(np.log(e_c / e_f) / np.log(h_c / h_f))
+                pde_rows.append([sec_labels[sec], f'`gideon_{sch}`', sub[0]['order'], sci(e_c), sci(e_f), f'{p_obs:.2f}'])
+
+    a7_md = (
+        '### Build matrix (`gideon_vv_amos`)\n\n'
+        + table(
+            ['Build', 'Max div B drift / scale', 'Explicit c6 / compact p6 error (N = 16)',
+             'Becker shock TV overshoot cut', 'Checks', 'Failures'],
+            b7,
+        )
+        + '\n### 3-D oblique Whistler Maxwell evolution (`SELAH` RK4 on `[0, 3) x [0, 2) x [0, 1)`)\n\n'
+        + table(
+            ['Spatial curl', 'Design', 'L_inf error (N = 16)', 'L_inf error (N = 24)',
+             'Observed order', 'Max div B drift / scale'],
+            mw_rows,
+        )
+        + '\n### Driven PEC cavity, upwind-central split advection, and Nyquist filters\n\n'
+        + table(['Verification sub-case', 'Operator', 'Design', 'Coarse error', 'Fine error', 'Observed order'], pde_rows)
+    )
+    write(VT / 'amos-maxwell.md', a7_md)
+
+
 def current_mutation_run() -> Path:
     """The recorded run of the current mutants: the newest notes/mutation-run-*.txt (by modification order of the names,
     then the file name) that lists exactly the mutants of scripts/mutation_test.py. A run of an older mutant list
@@ -634,8 +817,13 @@ def main() -> int:
     ap.add_argument('--mutation-run', type=Path, default=None,
                     help='the recorded mutation run (default: the newest notes/mutation-run-*.txt whose mutants are '
                          'exactly those of scripts/mutation_test.py)')
+    ap.add_argument('--only', nargs='*', help='optional subset of table groups (e.g. amos)')
     args = ap.parse_args()
     r = Report(args.report)
+    if args.only:
+        if 'amos' in args.only:
+            amos_tables(r)
+        return 0
     rows_tables(r)
     exactness_tables(r)
     properties_tables(r)
@@ -646,6 +834,7 @@ def main() -> int:
     spectral_tables(r)
     golden_tables(r)
     p2_tables(r)
+    amos_tables(r)
     run = args.mutation_run or current_mutation_run()
     mutation_tables(run)
     reruns = sorted(r.d.glob('mutation-run-*.txt'))

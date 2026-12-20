@@ -34,7 +34,7 @@
 <td><b>🪞 Every upwind operator with its mirror</b><br><sub>Gideon's fleece, a test and its reversed control: each left-side kernel reads the right-side row mirrored, bitwise. The 3-D gradient, divergence, curl and Laplacian, FD and FV, orders 2–10, over directional stencils. <a href="https://szaghi.github.io/GIDEON/guide/conventions">Conventions</a> · <a href="https://szaghi.github.io/GIDEON/verification/properties">Mirrors and symmetries</a></sub></td>
 </tr>
 <tr>
-<td><b>🔬 Verification you can read</b><br><sub>Seventeen programs, also the test suite: rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and 29 compact operators observed in quadruple precision, the 3-D operators and 3-D finite-volume deconvolution against analytical and Clenshaw reference solutions, spectral properties with an advection animation, the upwind–central split, the line solvers, a compact–WENO coupling at a step, golden values. <a href="https://szaghi.github.io/GIDEON/verification/">Verification</a></sub></td>
+<td><b>🔬 Verification you can read</b><br><sub>Eighteen programs, also the test suite: rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and 29 compact operators observed in quadruple precision, 3-D vector calculus, 3-D finite-volume deconvolution, 3-D Maxwell curl/divergence involution and shock dissipation against analytical and Clenshaw reference solutions, spectral properties with an advection animation, the upwind–central split, the line solvers, a compact–WENO coupling at a step, golden values. <a href="https://szaghi.github.io/GIDEON/verification/">Verification</a></sub></td>
 <td><b>🧰 Three compilers, CPU and GPU</b><br><sub>gfortran, nvfortran and ifx, debug and optimised, plus the OpenACC and OpenMP-offload builds on the GPU; single, double and quadruple precision; built with FoBiS or fpm. A mutation run catches 30 of 30 planted defects; the tutorials' code is compiled and run in CI. <a href="https://szaghi.github.io/GIDEON/guide/installation">Installation</a> · <a href="https://szaghi.github.io/GIDEON/regression/mutation">Mutation testing</a></sub></td>
 </tr>
 </table>
@@ -60,7 +60,7 @@
 git clone https://github.com/szaghi/GIDEON && cd GIDEON
 fobis fetch                                                # PENF
 fobis build --mode static-gnu                              # libgideon.a
-fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 17 programs
+fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 18 programs
 ```
 
 or install the latest release with the one-line installer (into `~/.local`; `--help` lists the options):

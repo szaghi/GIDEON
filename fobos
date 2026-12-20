@@ -207,6 +207,7 @@ exclude   = src/tests/adam_fdv_operators_library.F90
             src/tests/gideon_test_lines.F90
             src/tests/gideon_test_lines_golden.F90
             src/tests/gideon_vv_advection.F90
+            src/tests/gideon_vv_amos.F90
 exclude_dirs = $EXDIRS src/third_party/SELAH/ src/third_party/FUNDAL/
 
 [tests-intel]
@@ -429,7 +430,7 @@ build_dir = exe-r16/
 # ADAM's code and the comparison with it are R8P only; gideon_vv_advection takes its time integrator from SELAH,
 # which refuses R16P (SELAH issue #2, decision D2): the quadruple-precision mode verifies the operators' orders
 exclude   = src/tests/adam_fdv_operators_library.F90 src/tests/adam_fnl_fdv_operators_library.F90 src/tests/gideon_test_adam.F90
-            src/tests/gideon_vv_advection.F90
+            src/tests/gideon_vv_advection.F90 src/tests/gideon_vv_amos.F90
 
 [template-tests]
 src       = src/lib/ src/tests/

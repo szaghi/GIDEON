@@ -15,6 +15,8 @@ docs theme swaps them.
     docs/public/verification/orders.png               observed - design order of every kernel, R8P and R16P
     docs/public/verification/adam.png                 the comparisons with ADAM by class
     docs/public/verification/advection.png            the wave packet after two periods (gideon_vv_advection)
+    docs/public/verification/amos-3d.png              3-D R8P vs R16P curl convergence and 3-D FV deconvolution (A6)
+    docs/public/verification/amos-maxwell.png         3-D Whistler Maxwell explicit vs compact curl and Becker shock (A7)
     docs/public/regression/mutation.png               which test kills which mutant
 
 Usage: make_figures.py [--report DIR] [--theme light|dark|both] [--only NAME ...]
@@ -442,6 +444,108 @@ def fig_mutation(ink: Ink) -> None:
     save(fig, PUB / 'regression' / 'mutation.png')
 
 
+def fig_amos(r: Report, ink: Ink) -> None:
+    """Draw A6 (amos-3d.png) and A7 (amos-maxwell.png) verification figures in light and dark themes."""
+    f6_64 = r.d / 'r64' / 'amos-a6-r64.csv'
+    f6_128 = r.d / 'r128' / 'amos-a6-r128.csv'
+    if f6_64.exists() and f6_128.exists():
+        rows64 = list(csv.DictReader(f6_64.open()))
+        rows128 = list(csv.DictReader(f6_128.open()))
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.2, 3.4))
+        ords_3d = (4, 6, 8, 10)
+        cols_3d = ink.shades(ink.blue_ramp, len(ords_3d))
+        for ord_val, col in zip(ords_3d, cols_3d, strict=True):
+            s128 = [x for x in rows128 if x['section'] == '3d_order' and x['name'] == 'fd_curl' and int(x['order']) == ord_val]
+            s64 = [x for x in rows64 if x['section'] == '3d_order' and x['name'] == 'fd_curl' and int(x['order']) == ord_val]
+            h128 = np.array([float(x['h']) for x in s128])
+            e128 = np.maximum(np.array([float(x['error']) for x in s128]), 1e-38)
+            h64 = np.array([float(x['h']) for x in s64])
+            e64 = np.maximum(np.array([float(x['error']) for x in s64]), 1e-38)
+            a1.loglog(h128, e128, '-o', ms=3.5, color=col, lw=1.25, label=f'fd_curl_c{ord_val} (R16P)')
+            a1.loglog(h64, e64, '--', color=col, lw=1.0, alpha=0.75)
+        a1.plot([], [], '--', color='0.5', lw=1.0, label='R8P (round-off floor)')
+        a1.set_xlabel('h  (anisotropic 3-D step)')
+        a1.set_ylabel(r'$\|\nabla_h \times \mathbf{A} - \mathbf{B}\|_\infty$')
+        a1.set_title('3-D curl on AMOS PEC-cavity field')
+        a1.set_ylim(1e-35, 1e-1)
+        a1.grid(alpha=0.25)
+        a1.legend(loc='lower right', fontsize=7, frameon=False)
+
+        ords_fv = (4, 6, 8)
+        cols_fv = (ink.right, ink.centred, ink.upwind)
+        for ord_val, col in zip(ords_fv, cols_fv, strict=True):
+            sfv = [x for x in rows128 if x['section'] == '3d_fv_deconv' and int(x['order']) == ord_val]
+            hf = np.array([float(x['h']) for x in sfv])
+            eraw = np.array([float(x['error']) for x in sfv])
+            edec = np.maximum(np.array([float(x['aux']) for x in sfv]), 1e-36)
+            if ord_val == 4:
+                a2.loglog(hf, eraw, '--s', ms=3.5, mfc='none', color=ink.adam, lw=1.1, label=r'raw 3-D averages: $O(h^2)$')
+            a2.loglog(hf, edec, '-o', ms=3.5, color=col, lw=1.25, label=f'deconvolved c{ord_val}: $O(h^{ord_val})$')
+        snl = [x for x in rows128 if x['section'] == '3d_fv_nlflux' and int(x['order']) == 6]
+        if snl:
+            hnl = np.array([float(x['h']) for x in snl])
+            enlr = np.array([float(x['error']) for x in snl])
+            enld = np.maximum(np.array([float(x['aux']) for x in snl]), 1e-36)
+            a2.loglog(hnl, enlr, ':^', ms=3.5, mfc='none', color=ink.adam, lw=1.0, label=r'raw $\bar{u}D(\bar{T})$: $O(h^2)$')
+            a2.loglog(hnl, enld, '-^', ms=3.5, color=ink.ink, lw=1.1, label=r'deconv $\overline{u\nabla T}$ c6: $O(h^6)$')
+        a2.set_xlabel('h  (3-D cell width)')
+        a2.set_ylabel(r'max 3-D error (R16P)')
+        a2.set_title('3-D FV transverse ceiling vs deconvolution')
+        a2.set_xticks([5e-3, 1e-2, 2e-2, 4e-2])
+        a2.set_xticklabels(['0.005', '0.01', '0.02', '0.04'])
+        a2.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
+        a2.set_ylim(1e-18, 3e-4)
+        a2.grid(alpha=0.25)
+        a2.legend(loc='lower right', ncol=2, fontsize=6.8, frameon=False)
+        fig.tight_layout()
+        save(fig, PUB / 'verification' / 'amos-3d.png')
+
+    f7 = r.d / 'r64' / 'amos-a7-r64.csv'
+    fb = r.d / 'r64' / 'amos-becker-r64.csv'
+    if f7.exists() and fb.exists():
+        rows7 = list(csv.DictReader(f7.open()))
+        rowsb = list(csv.DictReader(fb.open()))
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.2, 3.4))
+        exp_specs = (('fd_curl_c2', 'explicit c2'), ('fd_curl_c4', 'explicit c4'),
+                     ('fd_curl_c6', 'explicit c6'), ('fd_curl_c8', 'explicit c8'))
+        cmp_specs = (('fd_curl_p4', 'compact p4'), ('fd_curl_p6', 'compact p6'), ('fd_curl_p8', 'compact p8'))
+        for (sch, lab), col in zip(exp_specs, ink.shades(ink.blue_ramp, len(exp_specs)), strict=True):
+            sub = [x for x in rows7 if x['section'] == 'maxwell3d' and x['scheme'] == sch]
+            ns = np.array([float(x['n']) for x in sub])
+            es = np.array([float(x['err_linf']) for x in sub])
+            a1.loglog(ns, es, '--o', ms=4, mfc='none', color=col, lw=1.1, label=lab)
+        for (sch, lab), col in zip(cmp_specs, (ink.right, ink.upwind, ink.adam), strict=True):
+            sub = [x for x in rows7 if x['section'] == 'maxwell3d' and x['scheme'] == sch]
+            ns = np.array([float(x['n']) for x in sub])
+            es = np.array([float(x['err_linf']) for x in sub])
+            a1.loglog(ns, es, '-s', ms=4, color=col, lw=1.35, label=lab)
+        a1.set_xlabel(r'grid cells per axis $N$  ($[0,3)\times[0,2)\times[0,1)$)')
+        a1.set_ylabel(r'$\|\mathbf{q}(T) - \mathbf{q}_{\mathrm{exact}}(T)\|_\infty$')
+        a1.set_title('3-D oblique Whistler Maxwell (SELAH RK4)')
+        a1.set_xticks([10, 12, 16, 24])
+        a1.set_xticklabels(['10', '12', '16', '24'])
+        a1.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
+        a1.set_ylim(3e-12, 1e-2)
+        a1.grid(alpha=0.25)
+        a1.legend(loc='lower left', ncol=2, fontsize=7, frameon=False)
+
+        xb = np.array([float(x['x']) for x in rowsb])
+        uex = np.array([float(x['exact']) for x in rowsb])
+        uc6 = np.array([float(x['central_c6']) for x in rowsb])
+        uhy = np.array([float(x['dialled_diss_p6']) for x in rowsb])
+        a2.plot(xb, uex, '--', color=ink.ink, lw=1.1, label='exact Becker profile')
+        a2.plot(xb, uc6, '-', color=ink.adam, lw=1.15, alpha=0.85, label='central fv_face_c6 (Gibbs)')
+        a2.plot(xb, uhy, '-', color=ink.centred, lw=1.35, label='dialled diss_c6 + filter_p6')
+        a2.set_xlabel('x')
+        a2.set_ylabel(r'tangential $B_y$ (cell averages)')
+        a2.set_xlim(0, 1)
+        a2.set_title('Mach 2.5 Becker MHD shock pair (N = 80)')
+        a2.grid(alpha=0.25)
+        a2.legend(loc='best', fontsize=7.5, frameon=False)
+        fig.tight_layout()
+        save(fig, PUB / 'verification' / 'amos-maxwell.png')
+
+
 def save(fig, path: Path) -> None:  # noqa: ANN001
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path)
@@ -455,6 +559,7 @@ FIGURES = {
     'orders': lambda r, ink: fig_orders(r, ink),
     'adam': lambda r, ink: fig_adam(r, ink),
     'advection': lambda r, ink: fig_advection(r, ink),
+    'amos': lambda r, ink: fig_amos(r, ink),
     'performance': lambda r, ink: fig_performance(ink),
     'mutation': lambda r, ink: fig_mutation(ink),
 }

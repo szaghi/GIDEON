@@ -188,8 +188,8 @@ program gideon_test_amos
 #if defined(DEV_OMP)
 use omp_lib, only : omp_get_num_devices, omp_is_initial_device
 #endif
-use iso_fortran_env,          only : I8 => int64
-use penf,                     only : I4P, R4P, R8P, R_P
+use iso_fortran_env,          only : I1 => int8
+use penf,                     only : I4P, R8P, R_P
 use gideon
 use amos
 use gideon_test_amos_kernels, only : N_ALG_OUT, N_3D_OUT, fused_alg_gideon, fused_3d_gideon
@@ -1396,18 +1396,12 @@ contains
    endsubroutine check_dual_gpu_offload
 
    pure function same_bits(a, b) result(eq)
-   !< Exact IEEE bit-pattern comparison across R4P, R8P, and R16P.
+   !< Exact IEEE bit-pattern comparison across R4P, R8P, and R16P with matched transfer byte length.
    real(R_P), intent(in) :: a, b
    logical               :: eq
-   integer(I8)           :: ba(2), bb(2)
-   if (storage_size(a) == 32) then
-      eq = (transfer(real(a, R4P), 0_I4P) == transfer(real(b, R4P), 0_I4P))
-   elseif (storage_size(a) == 64) then
-      eq = (transfer(real(a, R8P), 0_I8) == transfer(real(b, R8P), 0_I8))
-   else
-      ba = transfer(a, ba)
-      bb = transfer(b, bb)
-      eq = (ba(1) == bb(1)) .and. (ba(2) == bb(2))
-   endif
+   integer(I1)           :: ba(storage_size(1.0_R_P) / 8), bb(storage_size(1.0_R_P) / 8)
+   ba = transfer(a, ba)
+   bb = transfer(b, bb)
+   eq = all(ba == bb)
    endfunction same_bits
 endprogram gideon_test_amos

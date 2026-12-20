@@ -75,7 +75,7 @@ features:
       width: 44
       height: 44
     title: Verification you can read
-    details: Seventeen programs, also the test suite. Rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and all 29 compact operators observed in quadruple precision, the 3-D operators and 3-D finite-volume deconvolution against analytical and Clenshaw reference solutions, spectral properties with an advection animation, the upwind–central split, the line solvers against a dense solve, a compact–WENO coupling at a step, golden values.
+    details: Eighteen programs, also the test suite. Rows by their meaning, exactness to the leading error, mirrors, dispatch, bitwise equivalence with a frozen reference, host against device, the order of all 332 kernels and all 29 compact operators observed in quadruple precision, 3-D vector calculus, 3-D finite-volume deconvolution, 3-D Maxwell curl/divergence involution and shock dissipation against analytical and Clenshaw reference solutions, spectral properties with an advection animation, the upwind–central split, the line solvers against a dense solve, a compact–WENO coupling at a step, golden values.
     link: /verification/
     linkText: Verification
   - icon:
@@ -125,7 +125,7 @@ into your own project.</p>
 git clone https://github.com/szaghi/GIDEON && cd GIDEON
 fobis fetch                                                # PENF
 fobis build --mode static-gnu                              # libgideon.a
-fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 17 programs
+fobis build --mode tests-gnu && bash scripts/run_tests.sh  # 18 programs
 ```
 
 ```bash [Installer]

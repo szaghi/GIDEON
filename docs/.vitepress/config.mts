@@ -134,6 +134,7 @@ export default withMermaid({
           { text: 'A3 Spectral properties',         link: '/verification/spectral' },
           { text: 'A4 Compact operators',           link: '/verification/lines' },
           { text: 'A5 Compact-WENO coupling',       link: '/verification/coupling' },
+          { text: 'A6 & A7 AMOS verification',      link: '/verification/amos' },
         ] },
         { text: 'Regression', collapsed: true, items: [
           { text: 'Regression overview',    link: '/regression/' },
